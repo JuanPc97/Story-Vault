@@ -56,6 +56,43 @@ internal object LaboratoryFixtures {
         return session
     }
 
+    fun withType(session: GuideSession, choiceId: String): GuideSession =
+        ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, choiceId)
+
+    fun withTheme(session: GuideSession, choiceId: String): GuideSession =
+        ScriptGuide.toggleMulti(session, GuideIds.IDEA_THEMES, choiceId)
+
+    fun withNeeded(session: GuideSession, choiceId: String): GuideSession =
+        ScriptGuide.toggleMulti(session, GuideIds.CHARACTERS_NEEDED, choiceId)
+
+    fun mysteryRomance(): GuideSession =
+        withNeeded(withTheme(withType(paperSession(), "romance"), "loveTheme"), "romantic")
+
+    fun adventureRomance(): GuideSession =
+        withNeeded(withTheme(withType(adventureSession(), "romance"), "loveTheme"), "romantic")
+
+    fun mysteryAdventure(): GuideSession =
+        withType(paperSession(), "adventure")
+
+    fun conflictAdventure(): GuideSession =
+        withType(conflictSession(), "adventure")
+
+    fun conflictRomance(): GuideSession =
+        withNeeded(withTheme(withType(conflictSession(), "romance"), "loveTheme"), "romantic")
+
+    fun conflictFriendship(): GuideSession =
+        withNeeded(withTheme(conflictSession(), "friendship"), "bestFriend")
+
+    fun mysteryAdventureRomance(): GuideSession {
+        var session = adventureRomance()
+        session = withType(session, "mystery")
+        session = ScriptGuide.selectSingle(session, GuideIds.IDEA_NUCLEUS, "hiddenTruth")
+        return session
+    }
+
+    fun conflictAdventureRomance(): GuideSession =
+        withNeeded(withTheme(withType(conflictAdventure(), "romance"), "loveTheme"), "romantic")
+
     fun accept(session: GuideSession, plotPointId: String): GuideSession {
         val offer = Laboratory.offeredPlotPoints(session).firstOrNull { it.point.id == plotPointId }
             ?: error("PlotPoint $plotPointId no está ofertado")
