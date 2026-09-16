@@ -118,6 +118,76 @@ class Block14LogicTest {
         assertTrue(leftover.none { it.choice.id == "sports" })
     }
 
+    @Test
+    fun mysteryPlusSports_keepsFullStoryTypeCatalogVisible() {
+        var session = ScriptGuide.begin(ScriptGuide.start())
+        session = ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, "mystery")
+        session = ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, "sports")
+        val types = GuideContent.bank(GuideIds.BANK_STORY_TYPE)
+        val field = GuideContent.field(GuideIds.IDEA_TYPE)
+        val context = NarrativeContext.from(session)
+        val ranked = NarrativeCompatibility.rank(context, types, GuideIds.BANK_STORY_TYPE, field)
+        val sections = GuideChoicePresentation.sections(ranked, context)
+        val selected = ScriptGuide.answerOf(session, GuideIds.IDEA_TYPE).selectedIds
+        val visible = GuideChoicePresentation.visibleCatalogIds(ranked, sections, selected)
+
+        assertTrue(sections.showRecommendations)
+        assertEquals(types.size, ranked.size)
+        assertEquals(types.map { it.id }.toSet(), visible)
+        assertTrue("mystery" in visible)
+        assertTrue("sports" in visible)
+        assertTrue("police" in visible)
+        assertTrue("crime" in visible)
+        assertTrue("comedy" in visible)
+        assertTrue("adventure" in visible)
+        val unselected = visible - selected
+        assertEquals(types.size - selected.size, unselected.size)
+    }
+
+    @Test
+    fun comedyPlusSports_stillShowsFullCatalog() {
+        var session = ScriptGuide.begin(ScriptGuide.start())
+        session = ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, "comedy")
+        session = ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, "sports")
+        val types = GuideContent.bank(GuideIds.BANK_STORY_TYPE)
+        val field = GuideContent.field(GuideIds.IDEA_TYPE)
+        val context = NarrativeContext.from(session)
+        val ranked = NarrativeCompatibility.rank(context, types, GuideIds.BANK_STORY_TYPE, field)
+        val sections = GuideChoicePresentation.sections(ranked, context)
+        val selected = ScriptGuide.answerOf(session, GuideIds.IDEA_TYPE).selectedIds
+        val visible = GuideChoicePresentation.visibleCatalogIds(ranked, sections, selected)
+
+        assertEquals(types.size, ranked.size)
+        assertEquals(types.map { it.id }.toSet(), visible)
+        assertTrue("comedy" in visible)
+        assertTrue("sports" in visible)
+        assertTrue("mystery" in visible)
+        assertEquals(
+            types.size,
+            sections.priority.size + sections.secondary.size + sections.rest.size
+        )
+    }
+
+    @Test
+    fun plotBlockChips_areSuggestions_notThePlotCatalog() {
+        val field = GuideContent.field(GuideIds.PLOT_TRIGGER)
+        val triggers = GuideContent.bank(GuideIds.BANK_TRIGGER)
+        val blocks = GuideContent.bank(GuideIds.BANK_BLOCK)
+        val context = mysteryTruthInvestigationContext()
+        val rankedTriggers = NarrativeCompatibility.rank(context, triggers, GuideIds.BANK_TRIGGER, field)
+        val rankedBlocks = NarrativeCompatibility.rank(context, blocks, GuideIds.BANK_BLOCK)
+        val blockSections = GuideChoicePresentation.sections(rankedBlocks, context)
+        val chips = if (blockSections.showRecommendations) {
+            (blockSections.priority + blockSections.secondary).map { it.choice.id }.distinct().take(6)
+        } else {
+            blocks.take(6).map { it.id }
+        }
+        assertEquals(triggers.size, rankedTriggers.size)
+        assertTrue(blocks.size > chips.size || blocks.size <= 6)
+        assertTrue(chips.size <= 6)
+        assertTrue(chips.size < rankedTriggers.size || rankedTriggers.size <= 6)
+    }
+
     private fun mysteryTruthInvestigationContext(): NarrativeContext {
         var session = ScriptGuide.begin(ScriptGuide.start())
         session = ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, "mystery")

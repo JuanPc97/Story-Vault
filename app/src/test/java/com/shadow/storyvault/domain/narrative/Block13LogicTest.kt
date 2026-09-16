@@ -56,7 +56,8 @@ class Block13LogicTest {
         assertTrue(mystery.signals.contains(NarrativeSignal.INVESTIGATION))
         assertTrue(mystery.links.any { it.target == ChoiceRef(GuideIds.BANK_CLIMAX, "mysteryCli") })
         assertTrue(must(GuideIds.BANK_NEEDED, "comic").signals.isEmpty())
-        assertTrue(must(GuideIds.BANK_STORY_TYPE, "sports").signals.isEmpty())
+        assertEquals(listOf(NarrativeSignal.RIVALRY), must(GuideIds.BANK_STORY_TYPE, "sports").signals)
+        assertTrue(must(GuideIds.BANK_STORY_TYPE, "comedy").signals.isEmpty())
         assertEquals(listOf(NarrativeSeat.RIVAL), must(GuideIds.BANK_NEEDED, "rivalNeed").seats)
     }
 

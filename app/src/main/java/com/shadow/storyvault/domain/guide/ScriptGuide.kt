@@ -33,6 +33,11 @@ object ScriptGuide {
     fun goTo(session: GuideSession, stage: GuideStage): GuideSession =
         applyStep(session.copy(started = true), LaboratoryFlow.firstOfStage(stage))
 
+    fun goToStep(session: GuideSession, stepId: String): GuideSession {
+        val step = LaboratoryFlow.stepOf(stepId) ?: return session
+        return applyStep(session.copy(started = true), step)
+    }
+
     private fun applyStep(session: GuideSession, step: LaboratoryStep): GuideSession =
         prepareStage(
             session.copy(

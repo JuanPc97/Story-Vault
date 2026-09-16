@@ -21,9 +21,16 @@ data class ChoiceLink(
 )
 
 /**
- * Asiento narrativo mínimo. Bloque 15 podrá ampliar la lista;
- * hoy solo hace falta [RIVAL] para saturación.
+ * Asiento narrativo. Roles reutilizables para bind/saturación,
+ * no tipos de ficha de personaje.
  */
 enum class NarrativeSeat {
-    RIVAL
+    PROTAGONIST,
+    MENTOR,
+    RIVAL,
+    FRIEND,
+    ANTAGONIST,
+    LOVE_INTEREST,
+    FAMILY,
+    AUTHORITY
 }

@@ -83,16 +83,16 @@ fun StorySnapshotCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(Modifier.padding(horizontal = AppDimens.spaceSm, vertical = AppDimens.spaceXs)) {
+        Column(Modifier.padding(horizontal = AppDimens.spaceXs, vertical = 2.dp)) {
             TextButton(onClick = onToggle, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Tu historia", style = MaterialTheme.typography.titleSmall)
+                    Text("Tu historia", style = MaterialTheme.typography.labelLarge)
                     Icon(
                         if (session.snapshotExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = if (session.snapshotExpanded) "Ocultar" else "Mostrar"

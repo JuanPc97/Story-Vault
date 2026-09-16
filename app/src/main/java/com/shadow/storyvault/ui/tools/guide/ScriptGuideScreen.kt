@@ -6,12 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -64,11 +62,14 @@ import com.shadow.storyvault.domain.guide.LaboratoryStep
 import com.shadow.storyvault.domain.guide.LaboratoryStepKind
 import com.shadow.storyvault.domain.guide.ScriptGuide
 import com.shadow.storyvault.domain.guide.SummaryRow
+import com.shadow.storyvault.domain.laboratory.Laboratory
+import com.shadow.storyvault.domain.laboratory.LaboratorySpine
 import com.shadow.storyvault.domain.narrative.GuideChoicePresentation
 import com.shadow.storyvault.domain.narrative.NarrativeCompatibility
 import com.shadow.storyvault.domain.narrative.NarrativeContext
 import com.shadow.storyvault.domain.narrative.RankedChoice
 import com.shadow.storyvault.domain.narrative.RankedSections
+import com.shadow.storyvault.domain.narrative.NarrativeSeat
 import com.shadow.storyvault.ui.components.SectionLabel
 import com.shadow.storyvault.ui.components.SelectableChip
 import com.shadow.storyvault.ui.components.editorWindowInsets
@@ -116,13 +117,13 @@ class ScriptGuideViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun begin() = ui.update { ScriptGuide.begin(it) }
-    fun goNext() = ui.update { ScriptGuide.goNext(it) }
-    fun goBack() = ui.update { ScriptGuide.goBack(it) }
-    fun goTo(stage: GuideStage) = ui.update { ScriptGuide.goTo(it, stage) }
-    fun leaveToIntro() = ui.update { ScriptGuide.backToIntro(it) }
+    fun begin() = commit { ScriptGuide.begin(it) }
+    fun goNext() = commit { ScriptGuide.goNext(it) }
+    fun goBack() = commit { ScriptGuide.goBack(it) }
+    fun goTo(stage: GuideStage) = commit { ScriptGuide.goTo(it, stage) }
+    fun leaveToIntro() = commit { ScriptGuide.backToIntro(it) }
 
-    fun select(fieldId: String, choiceId: String) = ui.update { session ->
+    fun select(fieldId: String, choiceId: String) = commit { session ->
         val field = GuideContent.field(fieldId)
         val next = if (field?.type == GuideFieldType.MULTI_SELECT) {
             ScriptGuide.toggleMulti(session, fieldId, choiceId)
@@ -143,41 +144,67 @@ class ScriptGuideViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setCustomText(fieldId: String, text: String) =
-        ui.update { ScriptGuide.setCustomText(it, fieldId, text) }
+        commit { ScriptGuide.setCustomText(it, fieldId, text) }
 
     fun setCustomDescription(fieldId: String, text: String) =
-        ui.update { ScriptGuide.setCustomDescription(it, fieldId, text) }
+        commit { ScriptGuide.setCustomDescription(it, fieldId, text) }
 
     fun setText(fieldId: String, text: String) =
-        ui.update { ScriptGuide.setFreeText(it, fieldId, text) }
+        commit { ScriptGuide.setFreeText(it, fieldId, text) }
 
     fun updateCharacter(id: String, transform: (GuideCharacterDraft) -> GuideCharacterDraft) =
-        ui.update { ScriptGuide.updateCharacter(it, id, transform) }
+        commit { ScriptGuide.updateCharacter(it, id, transform) }
 
     fun addCharacter(role: GuideCharacterRole) =
-        ui.update { ScriptGuide.addCharacter(it, role) }
+        commit { ScriptGuide.addCharacter(it, role) }
 
     fun addCharacterFromNeed(choiceId: String) =
-        ui.update { ScriptGuide.addCharacterFromNeed(it, choiceId) }
+        commit { ScriptGuide.addCharacterFromNeed(it, choiceId) }
 
     fun removeCharacter(id: String) =
-        ui.update { ScriptGuide.removeCharacter(it, id) }
+        commit { ScriptGuide.removeCharacter(it, id) }
 
     fun updateBeat(id: String, transform: (GuidePlotBeat) -> GuidePlotBeat) =
-        ui.update { ScriptGuide.updatePlotBeat(it, id, transform) }
+        commit { ScriptGuide.updatePlotBeat(it, id, transform) }
 
-    fun addDevelopment() = ui.update { ScriptGuide.addDevelopment(it) }
+    fun addDevelopment() = commit { ScriptGuide.addDevelopment(it) }
 
     fun addDevelopmentFromChoice(choiceId: String) =
-        ui.update { ScriptGuide.addDevelopmentFromChoice(it, choiceId) }
+        commit { ScriptGuide.addDevelopmentFromChoice(it, choiceId) }
 
     fun applyBeatSuggestion(slot: GuidePlotSlot, bankId: String, choiceId: String) =
-        ui.update { ScriptGuide.applyBeatSuggestion(it, slot, bankId, choiceId) }
+        commit { ScriptGuide.applyBeatSuggestion(it, slot, bankId, choiceId) }
 
-    fun removeBeat(id: String) = ui.update { ScriptGuide.removePlotBeat(it, id) }
+    fun removeBeat(id: String) =
+        commit { ScriptGuide.removePlotBeat(it, id) }
 
-    fun toggleSnapshot() = ui.update {
+    fun toggleSnapshot() = commit {
         ScriptGuide.setSnapshotExpanded(it, !it.snapshotExpanded)
+    }
+
+    fun acceptPlotPoint(plotPointId: String, boundSlots: Map<String, String>) =
+        commit { Laboratory.accept(it, plotPointId, boundSlots) }
+
+    fun acceptCustom(prompt: String) =
+        commit { Laboratory.accept(it, GuideIds.CUSTOM, emptyMap(), prompt) }
+
+    fun undoNarrative() = commit { Laboratory.dropLast(it) }
+
+    fun closeSpine() = commit { Laboratory.closeSpine(it) }
+
+    fun reopenSpine() = commit { Laboratory.reopenSpine(it) }
+
+    fun replaceHistoryBinding(index: Int, boundSlots: Map<String, String>) =
+        commit { Laboratory.replaceHistoryBinding(it, index, boundSlots) }
+
+    fun followMissingSeat(seat: NarrativeSeat) =
+        commit { ScriptGuide.goToStep(it, LaboratorySpine.stepIdFor(seat)) }
+
+    fun goToCharacters() =
+        commit { ScriptGuide.goToStep(it, LaboratoryFlow.STEP_CHARACTERS) }
+
+    private fun commit(transform: (GuideSession) -> GuideSession) {
+        ui.update { Laboratory.revalidate(transform(it)) }
     }
 
     companion object {
@@ -240,7 +267,7 @@ fun ScriptGuideScreen(
             )
         },
         bottomBar = {
-            GuideNavBar(
+            LaboratoryNavigation(
                 session = session,
                 converting = converting,
                 canCreate = canCreate,
@@ -261,23 +288,13 @@ fun ScriptGuideScreen(
                 .padding(horizontal = AppDimens.spaceMd, vertical = AppDimens.spaceSm),
             verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)
         ) {
-            GuideProgressHeader(session)
-            StorySnapshotCard(
-                session = session,
-                onToggle = viewModel::toggleSnapshot
-            )
+            LaboratoryStepHeader(session, step)
             GuideThemeReminder(session)
             when {
-                step.kind == LaboratoryStepKind.STAGE && step.stage == GuideStage.CHARACTERS -> {
-                    SectionLabel(step.question)
-                    GuideFieldHelper(step.helper)
+                step.kind == LaboratoryStepKind.STAGE && step.stage == GuideStage.CHARACTERS ->
                     CharactersStage(session, viewModel)
-                }
-                step.kind == LaboratoryStepKind.STAGE && step.stage == GuideStage.PLOT -> {
-                    SectionLabel(step.question)
-                    GuideFieldHelper(step.helper)
+                step.kind == LaboratoryStepKind.STAGE && step.stage == GuideStage.PLOT ->
                     PlotStage(session, viewModel)
-                }
                 step.kind == LaboratoryStepKind.STAGE && step.stage == GuideStage.SUMMARY ->
                     SummaryStage(
                         session = session,
@@ -289,6 +306,11 @@ fun ScriptGuideScreen(
                     )
                 else -> LaboratoryFieldStep(session, step, viewModel)
             }
+            StorySnapshotCard(
+                session = session,
+                onToggle = viewModel::toggleSnapshot
+            )
+            LaboratorySpineSection(session, viewModel)
             Spacer(Modifier.height(AppDimens.spaceSm))
         }
     }
@@ -330,10 +352,9 @@ private fun GuideIntroScreen(
                 .padding(AppDimens.spaceLg),
             verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)
         ) {
-            Text("🎮", style = MaterialTheme.typography.displaySmall)
             Text("Laboratorio", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Una decisión cada vez. Elige, combina y construye hasta tener una estructura narrativa que puedas convertir en un proyecto.",
+                "Una decisión cada vez. Elige, combina y construye una historia paso a paso.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -349,60 +370,18 @@ private fun GuideIntroScreen(
 }
 
 @Composable
-private fun GuideNavBar(
-    session: GuideSession,
-    converting: Boolean,
-    canCreate: Boolean,
-    onBack: () -> Unit,
-    onContinue: () -> Unit,
-    onCreate: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = AppDimens.spaceMd, vertical = AppDimens.spaceSm),
-        horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)
-    ) {
-        OutlinedButton(
-            onClick = onBack,
-            enabled = !converting,
-            modifier = Modifier.weight(1f)
-        ) {
-            Text("Atrás")
-        }
-        if (session.canContinue) {
-            Button(onClick = onContinue, modifier = Modifier.weight(1f)) {
-                Text("Continuar")
-            }
-        } else if (session.current.isSummary) {
-            Button(
-                onClick = onCreate,
-                enabled = canCreate,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(if (converting) "Creando…" else "🚀 Crear")
-            }
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
 private fun LaboratoryFieldStep(
     session: GuideSession,
     step: LaboratoryStep,
     viewModel: ScriptGuideViewModel
 ) {
     val field = step.fieldId?.let { GuideContent.field(it) } ?: return
-    GuideOptionalNote()
     GuideFieldBlock(
         session = session,
         field = field,
         viewModel = viewModel,
-        question = step.question,
-        helper = step.helper
+        question = "",
+        helper = ""
     )
 }
 
@@ -416,11 +395,13 @@ private fun GuideFieldBlock(
 ) {
     val answer = ScriptGuide.answerOf(session, field.id)
     Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)) {
-        SectionLabel(question)
+        if (question.isNotBlank()) {
+            Text(question, style = MaterialTheme.typography.titleMedium)
+        }
         field.selectionModeHint?.let { hint ->
             Text(
                 hint,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -479,8 +460,6 @@ private fun ChoiceBank(
     val bankId = field.bankId
     val choices = bankId?.let { GuideContent.bank(it) }.orEmpty()
     var query by rememberSaveable(field.id) { mutableStateOf("") }
-    var showSecondary by rememberSaveable(field.id) { mutableStateOf(false) }
-    var showRest by rememberSaveable(field.id) { mutableStateOf(false) }
     val context = remember(session) { NarrativeContext.from(session) }
     val ranked = remember(context, bankId, field.id, choices) {
         if (bankId == null) emptyList()
@@ -497,9 +476,17 @@ private fun ChoiceBank(
     } else {
         answer.selectedIds.filter { !answer.usesCustom }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)) {
+    val customItem = if (field.customAllowed) {
+        LaboratoryMosaicItem.Custom(
+            title = field.customTitle.ifBlank { "Personalizada" },
+            description = "Crea tu propia opción"
+        )
+    } else {
+        null
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)) {
         if (showSearch) {
-            GuideSearchField(
+            LaboratorySearchField(
                 value = query,
                 onValueChange = { query = it },
                 hint = field.searchHint.ifBlank { "Buscar…" }
@@ -513,86 +500,65 @@ private fun ChoiceBank(
             )
         }
         if (searching) {
-            CatalogGroups(
+            CatalogMosaic(
                 choices = visible,
-                field = field,
-                answer = answer,
-                onSelect = onSelect,
-                showSearch = showSearch
+                selectedIds = catalogSelected,
+                customSelected = answer.usesCustom,
+                customItem = customItem,
+                onSelect = onSelect
             )
         } else if (sections.showRecommendations) {
             RankedChoiceSections(
                 ranked = ranked,
                 sections = sections,
                 selectedIds = catalogSelected,
-                field = field,
-                answer = answer,
-                showSecondary = showSecondary,
-                showRest = showRest,
-                onToggleSecondary = { showSecondary = !showSecondary },
-                onToggleRest = { showRest = !showRest },
+                customSelected = answer.usesCustom,
+                customItem = customItem,
                 onSelect = onSelect
             )
         } else {
-            CatalogGroups(
+            CatalogMosaic(
                 choices = visible,
-                field = field,
-                answer = answer,
-                onSelect = onSelect,
-                showSearch = showSearch
+                selectedIds = catalogSelected,
+                customSelected = answer.usesCustom,
+                customItem = customItem,
+                onSelect = onSelect
             )
         }
-        if (field.customAllowed) {
-            GuideChoiceCard(
-                choice = GuideChoice(
-                    id = GuideIds.CUSTOM,
-                    icon = "✏️",
-                    title = field.customTitle,
-                    description = "Mi propia opción. Se guarda en el resumen."
-                ),
-                selected = answer.usesCustom,
-                onClick = { onSelect(GuideIds.CUSTOM) }
+        if (field.customAllowed && answer.usesCustom) {
+            GuideCustomField(
+                value = answer.customText,
+                onValueChange = onCustomText,
+                label = "Mi propia opción",
+                hint = field.customHint
             )
-            if (answer.usesCustom) {
-                GuideCustomField(
-                    value = answer.customText,
-                    onValueChange = onCustomText,
-                    label = "Mi propia opción",
-                    hint = field.customHint
-                )
-                GuideCustomField(
-                    value = answer.customDescription,
-                    onValueChange = onCustomDescription,
-                    label = "Nota (opcional)",
-                    hint = field.customDescriptionHint,
-                    minLines = 2
-                )
-            }
+            GuideCustomField(
+                value = answer.customDescription,
+                onValueChange = onCustomDescription,
+                label = "Nota (opcional)",
+                hint = field.customDescriptionHint,
+                minLines = 2
+            )
         }
     }
 }
 
 @Composable
-private fun CatalogGroups(
+private fun CatalogMosaic(
     choices: List<GuideChoice>,
-    field: GuideFieldDef,
-    answer: GuideAnswer,
-    onSelect: (String) -> Unit,
-    showSearch: Boolean
+    selectedIds: Collection<String>,
+    customSelected: Boolean,
+    customItem: LaboratoryMosaicItem.Custom?,
+    onSelect: (String) -> Unit
 ) {
-    val groups = GuideContent.grouped(choices)
-    groups.forEach { (category, items) ->
-        if (category.isNotBlank() && (groups.size > 1 || showSearch)) {
-            SectionLabel(category)
-        }
-        items.forEach { choice ->
-            GuideChoiceCard(
-                choice = choice,
-                selected = isChoiceSelected(field, answer, choice.id),
-                onClick = { onSelect(choice.id) }
-            )
-        }
-    }
+    val items = choices.map { LaboratoryMosaicItem.Choice(it) } + listOfNotNull(customItem)
+    LaboratoryMosaic(
+        items = items,
+        selectedChoiceIds = selectedIds,
+        customSelected = customSelected,
+        onChoiceClick = onSelect,
+        onCustomClick = { onSelect(GuideIds.CUSTOM) }
+    )
 }
 
 @Composable
@@ -600,86 +566,81 @@ private fun RankedChoiceSections(
     ranked: List<RankedChoice>,
     sections: RankedSections,
     selectedIds: Collection<String>,
-    field: GuideFieldDef,
-    answer: GuideAnswer,
-    showSecondary: Boolean,
-    showRest: Boolean,
-    onToggleSecondary: () -> Unit,
-    onToggleRest: () -> Unit,
+    customSelected: Boolean,
+    customItem: LaboratoryMosaicItem.Custom?,
     onSelect: (String) -> Unit
 ) {
     val selectedSet = selectedIds.toSet()
-    val pinned = GuideChoicePresentation.selectedRows(ranked, selectedIds)
-    if (pinned.isNotEmpty()) {
-        SectionLabel("Ya elegidas")
-        pinned.forEach { row ->
-            RankedGuideCard(row, field, answer, onSelect)
+    val blocks = buildList {
+        val pinned = GuideChoicePresentation.selectedRows(ranked, selectedIds)
+            .map { LaboratoryMosaicItem.Choice(it.choice) }
+        if (pinned.isNotEmpty()) {
+            add(MosaicSection("Ya elegidas", null, pinned))
         }
-    }
-    val priority = GuideChoicePresentation.minusSelected(sections.priority, selectedSet)
-    if (priority.isNotEmpty()) {
-        SectionLabel("✨ Encajan especialmente bien")
-        Text(
-            "Según lo que ya construyes. El resto sigue disponible.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        priority.forEach { row ->
-            RankedGuideCard(row, field, answer, onSelect)
-        }
-    }
-    if (sections.secondary.isNotEmpty()) {
-        TextButton(onClick = onToggleSecondary) {
-            Text(
-                if (showSecondary) "Ocultar opciones relacionadas"
-                else "🔎 Ver más opciones relacionadas"
+        val priority = GuideChoicePresentation.minusSelected(sections.priority, selectedSet)
+            .map { LaboratoryMosaicItem.Choice(it.choice, LaboratoryChoiceMark.Recommended) }
+        if (priority.isNotEmpty()) {
+            add(
+                MosaicSection(
+                    "✨ Encajan especialmente bien",
+                    "Según lo que ya construyes. El resto sigue disponible debajo.",
+                    priority
+                )
             )
         }
-        if (showSecondary) {
-            GuideChoicePresentation.minusSelected(sections.secondary, selectedSet).forEach { row ->
-                RankedGuideCard(row, field, answer, onSelect)
+        val secondary = GuideChoicePresentation.minusSelected(sections.secondary, selectedSet)
+            .map { LaboratoryMosaicItem.Choice(it.choice, LaboratoryChoiceMark.Related) }
+        if (secondary.isNotEmpty()) {
+            add(MosaicSection("Relacionadas", null, secondary))
+        }
+        val rest = GuideChoicePresentation.minusSelected(sections.rest, selectedSet)
+            .map { LaboratoryMosaicItem.Choice(it.choice) }
+        if (rest.isNotEmpty()) {
+            add(MosaicSection("Todas las opciones", null, rest))
+        }
+    }.let { existing ->
+        when {
+            customItem == null -> existing
+            existing.isEmpty() -> listOf(MosaicSection("", null, listOf(customItem)))
+            else -> existing.mapIndexed { index, block ->
+                if (index == existing.lastIndex) block.copy(items = block.items + customItem) else block
             }
         }
     }
-    if (sections.rest.isNotEmpty()) {
-        TextButton(onClick = onToggleRest) {
-            Text(
-                if (showRest) "Ocultar el resto"
-                else "📚 Mostrar todas"
-            )
-        }
-        if (showRest) {
-            GuideChoicePresentation.minusSelected(sections.rest, selectedSet).forEach { row ->
-                RankedGuideCard(row, field, answer, onSelect)
+    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)) {
+        blocks.forEach { block ->
+            if (block.title.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXxs)) {
+                    Text(
+                        block.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!block.subtitle.isNullOrBlank()) {
+                        Text(
+                            block.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
+            LaboratoryMosaic(
+                items = block.items,
+                selectedChoiceIds = selectedIds,
+                customSelected = customSelected,
+                onChoiceClick = onSelect,
+                onCustomClick = { onSelect(GuideIds.CUSTOM) }
+            )
         }
     }
 }
 
-@Composable
-private fun RankedGuideCard(
-    row: RankedChoice,
-    field: GuideFieldDef,
-    answer: GuideAnswer,
-    onSelect: (String) -> Unit
-) {
-    GuideChoiceCard(
-        choice = row.choice,
-        selected = isChoiceSelected(field, answer, row.choice.id),
-        onClick = { onSelect(row.choice.id) },
-        reason = GuideChoicePresentation.reasonLine(row.reasons)
-    )
-}
-
-private fun isChoiceSelected(
-    field: GuideFieldDef,
-    answer: GuideAnswer,
-    choiceId: String
-): Boolean = if (field.type == GuideFieldType.MULTI_SELECT) {
-    choiceId in answer.selectedIds
-} else {
-    choiceId in answer.selectedIds && !answer.usesCustom
-}
+private data class MosaicSection(
+    val title: String,
+    val subtitle: String?,
+    val items: List<LaboratoryMosaicItem>
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -863,6 +824,11 @@ private fun PlotStage(
     session.plotBeats.filter { it.slot == GuidePlotSlot.DEVELOPMENT }.forEach { beat ->
         PlotBeatCard(beat, viewModel, canRemove = true)
     }
+    Text(
+        "Sugerencias para añadir un acontecimiento. El resto de opciones de trama está en los campos de arriba.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)) {
         val blocks = GuideContent.bank(GuideIds.BANK_BLOCK)
         val context = remember(session) { NarrativeContext.from(session) }

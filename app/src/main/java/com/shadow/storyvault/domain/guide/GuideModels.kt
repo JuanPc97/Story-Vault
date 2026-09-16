@@ -182,6 +182,17 @@ data class ThemeReminder(
         }
 }
 
+/**
+ * Punto de espina aceptado. El orden es el de [GuideSession.history].
+ * No guarda ledger, effects ni assertions.
+ */
+data class HistoryEntry(
+    val plotPointId: String,
+    val boundSlots: Map<String, String> = emptyMap(),
+    val needsReview: Boolean = false,
+    val customPrompt: String? = null
+)
+
 data class GuideSession(
     val started: Boolean = false,
     val current: GuideStage = GuideStage.IDEA,
@@ -190,7 +201,9 @@ data class GuideSession(
     val characters: List<GuideCharacterDraft> = emptyList(),
     val plotBeats: List<GuidePlotBeat> = emptyList(),
     val snapshotExpanded: Boolean = false,
-    val nextId: Int = 1
+    val nextId: Int = 1,
+    val history: List<HistoryEntry> = emptyList(),
+    val spineClosed: Boolean = false
 ) {
     val progressNumber: Int get() = LaboratoryFlow.index(this) + 1
     val progressTotal: Int get() = LaboratoryFlow.steps().size

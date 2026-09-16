@@ -39,6 +39,23 @@ object GuideChoicePresentation {
     fun minusSelected(section: List<RankedChoice>, selectedIds: Set<String>): List<RankedChoice> =
         section.filter { it.choice.id !in selectedIds }
 
+    /**
+     * Opciones que la UI debe pintar sin colapsar bandas:
+     * elegidas + priority + secondary + rest, sin duplicados.
+     */
+    fun visibleCatalogIds(
+        ranked: List<RankedChoice>,
+        sections: RankedSections,
+        selectedIds: Collection<String>
+    ): Set<String> {
+        val selectedSet = selectedIds.toSet()
+        val pinned = selectedRows(ranked, selectedIds).map { it.choice.id }
+        val unselected = minusSelected(sections.priority, selectedSet) +
+            minusSelected(sections.secondary, selectedSet) +
+            minusSelected(sections.rest, selectedSet)
+        return (pinned + unselected.map { it.choice.id }).toSet()
+    }
+
     fun selectedRows(ranked: List<RankedChoice>, selectedIds: Collection<String>): List<RankedChoice> {
         val byId = ranked.associateBy { it.choice.id }
         return selectedIds.mapNotNull { byId[it] }
