@@ -153,6 +153,35 @@ enum class EventRelationType(val id: String, val label: String) {
     }
 }
 
+enum class ProjectStatus(val id: String, val label: String) {
+    ACTIVE("active", "En curso"),
+    PAUSED("paused", "En pausa"),
+    FINISHED("finished", "Terminada");
+
+    companion object {
+        fun fromId(id: String?): ProjectStatus = entries.find { it.id == id } ?: ACTIVE
+    }
+}
+
+enum class SecretKind(val id: String, val label: String, val hint: String) {
+    MYSTERY("mystery", "Misterio", "Una pregunta que el lector quiere resolver."),
+    FORESHADOWING("foreshadowing", "Anticipación", "Un detalle que cobrará sentido más tarde."),
+    PROMISE("promise", "Promesa", "Algo que la historia se compromete a cumplir.");
+
+    companion object {
+        fun fromId(id: String): SecretKind = entries.find { it.id == id } ?: MYSTERY
+    }
+}
+
+enum class SecretRole(val id: String, val label: String) {
+    CLUE("clue", "Pista"),
+    REVEAL("reveal", "Revelación");
+
+    companion object {
+        fun fromId(id: String): SecretRole = entries.find { it.id == id } ?: CLUE
+    }
+}
+
 object StoryLinePalette {
     val defaultArgb: List<Long> = listOf(
         0xFF3D5A80,

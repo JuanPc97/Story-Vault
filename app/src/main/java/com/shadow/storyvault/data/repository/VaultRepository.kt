@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.shadow.storyvault.data.local.StoryVaultDatabase
 import com.shadow.storyvault.data.local.entity.EventCharacterCrossRef
 import com.shadow.storyvault.data.local.entity.EventStoryLineCrossRef
+import com.shadow.storyvault.data.local.entity.SecretEventEntity
 import com.shadow.storyvault.data.model.Act
 import com.shadow.storyvault.data.model.Character
 import com.shadow.storyvault.data.model.CharacterRelationship
@@ -12,7 +13,11 @@ import com.shadow.storyvault.data.model.Event
 import com.shadow.storyvault.data.model.EventRelation
 import com.shadow.storyvault.data.model.Note
 import com.shadow.storyvault.data.model.Project
+import com.shadow.storyvault.data.model.ProjectSummary
+import com.shadow.storyvault.data.model.RelationshipStage
 import com.shadow.storyvault.data.model.Scenario
+import com.shadow.storyvault.data.model.Secret
+import com.shadow.storyvault.data.model.SecretLink
 import com.shadow.storyvault.data.model.StoryLine
 import com.shadow.storyvault.data.model.toEntity
 import com.shadow.storyvault.data.model.toModel
@@ -20,7 +25,9 @@ import com.shadow.storyvault.domain.CanvasPlacement
 import com.shadow.storyvault.domain.ConnectionKind
 import com.shadow.storyvault.domain.DeletedEventsSnapshot
 import com.shadow.storyvault.domain.DurationKind
+import com.shadow.storyvault.domain.EditDiff
 import com.shadow.storyvault.domain.EventCategory
+import com.shadow.storyvault.domain.EventOrder
 import com.shadow.storyvault.domain.EventRelationType
 import com.shadow.storyvault.domain.EventRelations
 import com.shadow.storyvault.domain.EventTypeKind
@@ -28,14 +35,19 @@ import com.shadow.storyvault.domain.Importance
 import com.shadow.storyvault.domain.NoteToEvent
 import com.shadow.storyvault.domain.ProjectSearch
 import com.shadow.storyvault.domain.ProjectSearchResults
+import com.shadow.storyvault.domain.ProjectStatus
 import com.shadow.storyvault.domain.ScriptConfig
+import com.shadow.storyvault.domain.SecretRole
 import com.shadow.storyvault.domain.StoryLineKind
 import com.shadow.storyvault.domain.StoryLinePalette
 import com.shadow.storyvault.domain.TemporalOrder
 import com.shadow.storyvault.domain.guide.GuideConversion
 import com.shadow.storyvault.domain.guide.GuideSession
+import com.shadow.storyvault.domain.guide.LaboratoryConversion
+import com.shadow.storyvault.domain.guide.LaboratoryStory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -55,9 +67,25 @@ class VaultRepository(private val db: StoryVaultDatabase) {
     private val scenarios = db.scenarioDao()
     private val eventRelations = db.eventRelationDao()
     private val scriptConfigs = db.scriptConfigDao()
+    private val stages = db.relationshipStageDao()
+    private val secrets = db.secretDao()
 
     fun observeProjects(): Flow<List<Project>> =
         projects.observeAll().map { list -> list.map { it.toModel() } }
+
+    fun observeProjectSummaries(): Flow<Map<String, ProjectSummary>> =
+        projects.observeSummaries().map { rows -> rows.associate { it.projectId to it.toModel() } }
+
+    fun observeRelationshipStages(projectId: String): Flow<List<RelationshipStage>> =
+        stages.observe(projectId).map { list -> list.map { it.toModel() } }
+
+    fun observeSecrets(projectId: String): Flow<List<Secret>> = combine(
+        secrets.observe(projectId),
+        secrets.observeLinks(projectId)
+    ) { list, links ->
+        val bySecret = links.groupBy { it.secretId }
+        list.map { it.toModel(bySecret[it.id].orEmpty()) }
+    }
 
     fun observeProject(id: String): Flow<Project?> =
         projects.observeById(id).map { it?.toModel() }
@@ -158,7 +186,27 @@ class VaultRepository(private val db: StoryVaultDatabase) {
                 eventList = blueprint.events,
                 noteList = blueprint.notes,
                 connectionList = emptyList(),
-                relationshipList = emptyList(),
+                relationshipList = blueprint.characterRelationships,
+                scenarioList = blueprint.scenarios,
+                relationList = blueprint.relations,
+                scriptConfig = ScriptConfig.NARRATIVE
+            )
+        }
+        return blueprint.project.id
+    }
+
+    suspend fun createProjectFromLaboratory(story: LaboratoryStory): String {
+        val blueprint = LaboratoryConversion.blueprint(story)
+        db.withTransaction {
+            insertDemoBundle(
+                project = blueprint.project,
+                actList = blueprint.acts,
+                lineList = blueprint.storyLines,
+                characterList = blueprint.characters,
+                eventList = blueprint.events,
+                noteList = blueprint.notes,
+                connectionList = emptyList(),
+                relationshipList = blueprint.characterRelationships,
                 scenarioList = blueprint.scenarios,
                 relationList = blueprint.relations,
                 scriptConfig = ScriptConfig.NARRATIVE
@@ -196,6 +244,10 @@ class VaultRepository(private val db: StoryVaultDatabase) {
         projects.updateImage(id, imagePath, now())
     }
 
+    suspend fun updateProjectDetails(id: String, synopsis: String, status: ProjectStatus) {
+        projects.updateDetails(id, synopsis, status.id, now())
+    }
+
     suspend fun deleteProject(id: String) {
         projects.deleteById(id)
     }
@@ -218,15 +270,18 @@ class VaultRepository(private val db: StoryVaultDatabase) {
     }
 
     suspend fun deleteAct(projectId: String, actId: String) {
-        val remaining = acts.getAll(projectId).filter { it.id != actId }
-        if (remaining.isEmpty()) return
-        val fallback = remaining.minBy { it.order }.id
-        acts.reassignEvents(actId, fallback)
-        acts.deleteById(actId)
-        remaining.sortedBy { it.order }.forEachIndexed { index, entity ->
-            acts.upsert(entity.copy(order = index))
+        db.withTransaction {
+            val all = acts.getAll(projectId)
+            val remaining = all.filter { it.id != actId }
+            if (remaining.isEmpty()) return@withTransaction
+            // Los acontecimientos pasan al acto anterior (o al siguiente si era el primero).
+            val index = all.indexOfFirst { it.id == actId }
+            val fallback = (all.getOrNull(index - 1) ?: remaining.first()).id
+            acts.reassignEvents(actId, fallback)
+            acts.deleteById(actId)
+            remaining.forEachIndexed { i, entity -> acts.upsert(entity.copy(order = i)) }
+            touchProject(projectId)
         }
-        touchProject(projectId)
     }
 
     suspend fun upsertStoryLine(line: StoryLine) {
@@ -286,6 +341,25 @@ class VaultRepository(private val db: StoryVaultDatabase) {
         touchProject(character.projectId)
     }
 
+    /** Guardado del editor: no resucita una ficha borrada ni pisa la imagen, que va por su cuenta. */
+    suspend fun saveCharacterContent(character: Character) {
+        db.withTransaction {
+            val current = characters.getById(character.id) ?: return@withTransaction
+            val next = character.copy(imagePath = current.imagePath).toEntity()
+            if (next == current) return@withTransaction
+            characters.upsert(next)
+            touchProject(character.projectId)
+        }
+    }
+
+    suspend fun setCharacterImage(id: String, imagePath: String?) {
+        db.withTransaction {
+            val current = characters.getById(id) ?: return@withTransaction
+            characters.upsert(current.copy(imagePath = imagePath))
+            touchProject(current.projectId)
+        }
+    }
+
     suspend fun createCharacter(projectId: String, name: String = ""): String {
         val id = newId()
         characters.upsert(
@@ -321,6 +395,25 @@ class VaultRepository(private val db: StoryVaultDatabase) {
         touchProject(scenario.projectId)
     }
 
+    suspend fun saveScenarioContent(scenario: Scenario) {
+        db.withTransaction {
+            val current = scenarios.getById(scenario.id) ?: return@withTransaction
+            if (current.name == scenario.name && current.description == scenario.description) return@withTransaction
+            scenarios.upsert(
+                current.copy(name = scenario.name, description = scenario.description, updatedAt = now())
+            )
+            touchProject(scenario.projectId)
+        }
+    }
+
+    suspend fun setScenarioImage(id: String, imagePath: String?) {
+        db.withTransaction {
+            val current = scenarios.getById(id) ?: return@withTransaction
+            scenarios.upsert(current.copy(imagePath = imagePath, updatedAt = now()))
+            touchProject(current.projectId)
+        }
+    }
+
     suspend fun createScenario(projectId: String, name: String = ""): String {
         val timestamp = now()
         val id = newId()
@@ -352,6 +445,37 @@ class VaultRepository(private val db: StoryVaultDatabase) {
         touchProject(rel.projectId)
     }
 
+    /** Guarda la relación y sustituye sus etapas en una sola operación. */
+    suspend fun saveRelationship(rel: CharacterRelationship, newStages: List<RelationshipStage>) {
+        db.withTransaction {
+            relationships.upsert(rel.toEntity())
+            stages.deleteFor(rel.id)
+            stages.upsertAll(
+                newStages.mapIndexed { index, stage ->
+                    stage.copy(relationshipId = rel.id, order = index).toEntity()
+                }
+            )
+            touchProject(rel.projectId)
+        }
+    }
+
+    suspend fun saveSecret(secret: Secret) {
+        db.withTransaction {
+            secrets.upsert(secret.copy(updatedAt = now()).toEntity())
+            secrets.deleteLinks(secret.id)
+            secrets.upsertLinks(
+                secret.links.distinctBy { it.eventId }
+                    .map { SecretEventEntity(secret.id, it.eventId, it.role.id, it.note) }
+            )
+            touchProject(secret.projectId)
+        }
+    }
+
+    suspend fun deleteSecret(projectId: String, id: String) {
+        secrets.deleteById(id)
+        touchProject(projectId)
+    }
+
     suspend fun deleteRelationship(projectId: String, id: String) {
         relationships.deleteById(id)
         touchProject(projectId)
@@ -363,34 +487,44 @@ class VaultRepository(private val db: StoryVaultDatabase) {
         canvasX: Float,
         canvasY: Float,
         actId: String? = null,
-        storyLineId: String? = null
+        storyLineId: String? = null,
+        title: String? = null
     ): String {
         return db.withTransaction {
             val timestamp = now()
             val id = newId()
             val types = EventTypeKind.fromIds(typeIds)
             val category = types.firstOrNull()?.suggestedCategory ?: EventCategory.NARRATIVE
-            val title = types.firstOrNull()?.label ?: "Nuevo evento"
+            val eventTitle = title?.trim()?.ifBlank { null }
+                ?: types.firstOrNull { it != EventTypeKind.CUSTOM }?.label
+                ?: "Nuevo acontecimiento"
             val main = ensureMainStoryLine(projectId)
             val lineIds = listOfNotNull(storyLineId ?: main.id).distinct()
-            val fallbackAct = actId ?: acts.getAll(projectId).minByOrNull { it.order }?.id
-            val order = events.getAll(projectId).size
+            val current = events.getAll(projectId)
+            val actList = acts.getAll(projectId)
+            // Sin acto explícito se sigue escribiendo donde termina la historia, no en el Acto I.
+            val targetAct = actId ?: current.lastOrNull()?.actId ?: actList.firstOrNull()?.id
+            val position = EventOrder.insertionIndex(
+                current.map { it.actId },
+                actList.map { it.id },
+                targetAct
+            )
             events.upsert(
                 Event(
                     id = id,
                     projectId = projectId,
-                    title = title,
+                    title = eventTitle,
                     summary = "",
                     developmentText = "",
                     eventTypeIds = typeIds.ifEmpty { listOf(EventTypeKind.CUSTOM.id) },
                     category = category,
                     importance = Importance.MEDIUM,
-                    actId = fallbackAct,
+                    actId = targetAct,
                     storyLineIds = lineIds,
                     characterIds = emptyList(),
                     canvasX = canvasX,
                     canvasY = canvasY,
-                    temporalOrder = order,
+                    temporalOrder = position,
                     durationType = DurationKind.INSTANT,
                     durationStart = null,
                     durationEnd = null,
@@ -400,6 +534,7 @@ class VaultRepository(private val db: StoryVaultDatabase) {
                 ).toEntity()
             )
             eventStoryLines.upsertAll(lineIds.map { EventStoryLineCrossRef(id, it) })
+            writeCompactTemporalOrder(current.map { it.id }.toMutableList().apply { add(position, id) })
             touchProject(projectId)
             id
         }
@@ -425,8 +560,31 @@ class VaultRepository(private val db: StoryVaultDatabase) {
         }
     }
 
+    /**
+     * Guardado del editor. La posición en el lienzo y el orden se leen de la base, porque el
+     * borrador puede llevar rato abierto. Si cambia el acto, el acontecimiento se recoloca en él.
+     */
+    suspend fun saveEventContent(event: Event) {
+        db.withTransaction {
+            val current = events.getById(event.id) ?: return@withTransaction
+            val stored = current.toModel(
+                storyLineIds = eventStoryLines.storyLineIdsForEvent(event.id),
+                characterIds = eventCharacters.characterIdsForEvent(event.id)
+            )
+            val next = event.copy(
+                canvasX = current.canvasX,
+                canvasY = current.canvasY,
+                temporalOrder = current.temporalOrder
+            ).withSanitizedDuration()
+            if (EditDiff.sameEvent(stored, next)) return@withTransaction
+            upsertEvent(next)
+            val act = event.actId
+            if (act != null && act != current.actId) moveEventToAct(event.projectId, event.id, act)
+        }
+    }
+
     suspend fun updateEventCanvasPosition(id: String, x: Float, y: Float, projectId: String) {
-        events.updateCanvasPosition(id, x, y, now())
+        events.updateCanvasPosition(id, x, y)
         touchProject(projectId)
     }
 
@@ -542,10 +700,7 @@ class VaultRepository(private val db: StoryVaultDatabase) {
     ) {
         if (moves.isEmpty()) return
         db.withTransaction {
-            val timestamp = now()
-            moves.forEach { (id, x, y) ->
-                events.updateCanvasPosition(id, x, y, timestamp)
-            }
+            moves.forEach { (id, x, y) -> events.updateCanvasPosition(id, x, y) }
             touchProject(projectId)
         }
     }
@@ -553,11 +708,22 @@ class VaultRepository(private val db: StoryVaultDatabase) {
     suspend fun setEventsAct(projectId: String, eventIds: List<String>, actId: String) {
         db.withTransaction {
             val timestamp = now()
-            eventIds.distinct().forEach { id ->
-                val entity = events.getById(id) ?: return@forEach
-                if (entity.projectId != projectId) return@forEach
-                events.upsert(entity.copy(actId = actId, updatedAt = timestamp))
-            }
+            eventIds.distinct().forEach { id -> events.updateAct(id, projectId, actId, timestamp) }
+            touchProject(projectId)
+        }
+    }
+
+    /** Lleva un acontecimiento a otro acto y lo coloca al final de ese acto en la cronología. */
+    suspend fun moveEventToAct(projectId: String, eventId: String, actId: String) {
+        db.withTransaction {
+            events.updateAct(eventId, projectId, actId, now())
+            val rest = events.getAll(projectId).filter { it.id != eventId }
+            val index = EventOrder.insertionIndex(
+                rest.map { it.actId },
+                acts.getAll(projectId).map { it.id },
+                actId
+            )
+            writeCompactTemporalOrder(rest.map { it.id }.toMutableList().apply { add(index, eventId) })
             touchProject(projectId)
         }
     }
@@ -602,7 +768,12 @@ class VaultRepository(private val db: StoryVaultDatabase) {
             events = selected,
             relations = relations,
             connections = conns,
-            orderBefore = all.map { it.id }
+            orderBefore = all.map { it.id },
+            secretLinks = secrets.linksForEvents(wanted.toList()).groupBy(
+                keySelector = { it.secretId },
+                valueTransform = { SecretLink(it.eventId, SecretRole.fromId(it.role), it.note) }
+            ),
+            stages = stages.getForEvents(wanted.toList()).map { it.toModel() }
         )
     }
 
@@ -626,10 +797,31 @@ class VaultRepository(private val db: StoryVaultDatabase) {
             if (snapshot.connections.isNotEmpty()) {
                 connections.upsertAll(snapshot.connections.map { it.toEntity() })
             }
+            restoreSecretLinks(projectId, snapshot)
+            restoreStages(projectId, snapshot)
             val order = snapshot.orderBefore.ifEmpty { events.getAll(projectId).map { it.id } }
             writeCompactTemporalOrder(order)
             touchProject(projectId)
         }
+    }
+
+    // Entre borrar y deshacer pudo desaparecer el secreto o la relación: solo se restaura lo que aún existe.
+    private suspend fun restoreSecretLinks(projectId: String, snapshot: DeletedEventsSnapshot) {
+        if (snapshot.secretLinks.isEmpty()) return
+        val alive = secrets.observe(projectId).first().map { it.id }.toSet()
+        secrets.upsertLinks(
+            snapshot.secretLinks.filterKeys { it in alive }.flatMap { (secretId, links) ->
+                links.map { SecretEventEntity(secretId, it.eventId, it.role.id, it.note) }
+            }
+        )
+    }
+
+    private suspend fun restoreStages(projectId: String, snapshot: DeletedEventsSnapshot) {
+        if (snapshot.stages.isEmpty()) return
+        val alive = stages.observe(projectId).first().associateBy { it.id }
+        stages.upsertAll(
+            snapshot.stages.mapNotNull { stage -> alive[stage.id]?.copy(eventId = stage.eventId) }
+        )
     }
 
     suspend fun writeTemporalOrder(projectId: String, idsInOrder: List<String>) {
@@ -646,7 +838,8 @@ class VaultRepository(private val db: StoryVaultDatabase) {
             raw = needle,
             events = getEvents(projectId),
             characters = characters.getAll(projectId).map { it.toModel() },
-            scenarios = scenarios.getAll(projectId).map { it.toModel() }
+            scenarios = scenarios.getAll(projectId).map { it.toModel() },
+            notes = notes.observe(projectId).first().map { it.toModel() }
         )
     }
 
@@ -709,15 +902,21 @@ class VaultRepository(private val db: StoryVaultDatabase) {
     }
 
     private suspend fun writeCompactTemporalOrder(idsInOrder: List<String>) {
-        val timestamp = now()
-        idsInOrder.forEachIndexed { index, id ->
-            events.updateTemporalOrder(id, index, timestamp)
-        }
+        idsInOrder.forEachIndexed { index, id -> events.updateTemporalOrder(id, index) }
     }
 
     suspend fun upsertNote(note: Note) {
         notes.upsert(note.copy(updatedAt = now()).toEntity())
         touchProject(note.projectId)
+    }
+
+    suspend fun saveNoteContent(note: Note) {
+        db.withTransaction {
+            val current = notes.getById(note.id) ?: return@withTransaction
+            if (current.title == note.title && current.text == note.text) return@withTransaction
+            notes.upsert(current.copy(title = note.title, text = note.text, updatedAt = now()))
+            touchProject(note.projectId)
+        }
     }
 
     suspend fun createNote(
@@ -850,7 +1049,9 @@ class VaultRepository(private val db: StoryVaultDatabase) {
         relationshipList: List<CharacterRelationship>,
         scenarioList: List<Scenario> = emptyList(),
         relationList: List<EventRelation> = emptyList(),
-        scriptConfig: ScriptConfig = ScriptConfig.NARRATIVE
+        scriptConfig: ScriptConfig = ScriptConfig.NARRATIVE,
+        stageList: List<RelationshipStage> = emptyList(),
+        secretList: List<Secret> = emptyList()
     ) {
         projects.upsert(project.toEntity())
         acts.upsertAll(actList.map { it.toEntity() })
@@ -872,6 +1073,11 @@ class VaultRepository(private val db: StoryVaultDatabase) {
         connections.upsertAll(connectionList.map { it.toEntity() })
         relationships.upsertAll(relationshipList.map { it.toEntity() })
         eventRelations.upsertAll(relationList.map { it.toEntity() })
+        stages.upsertAll(stageList.map { it.toEntity() })
+        secretList.forEach { secret ->
+            secrets.upsert(secret.toEntity())
+            secrets.upsertLinks(secret.links.map { SecretEventEntity(secret.id, it.eventId, it.role.id, it.note) })
+        }
         scriptConfigs.upsert(scriptConfig.toEntity(project.id))
     }
 

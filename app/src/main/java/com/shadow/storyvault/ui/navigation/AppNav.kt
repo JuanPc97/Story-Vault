@@ -1,5 +1,14 @@
 package com.shadow.storyvault.ui.navigation
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.shadow.storyvault.data.model.Secret
+import com.shadow.storyvault.data.repository.VaultRepository
+import com.shadow.storyvault.domain.ReviewTarget
+import com.shadow.storyvault.domain.SecretKind
+import com.shadow.storyvault.ui.overview.ReviewScreen
+import com.shadow.storyvault.ui.overview.SecretsScreen
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +31,6 @@ import com.shadow.storyvault.ui.characters.builder.CharacterBuilderScreen
 import com.shadow.storyvault.ui.characters.builder.CharacterBuilderViewModel
 import com.shadow.storyvault.ui.events.EventEditorScreen
 import com.shadow.storyvault.ui.events.EventEditorViewModel
-import com.shadow.storyvault.ui.events.EventTypePickerScreen
 import com.shadow.storyvault.domain.IdeaCategory
 import com.shadow.storyvault.ui.library.IdeaCategoryPickerScreen
 import com.shadow.storyvault.ui.library.IdeaEditorScreen
@@ -38,8 +46,8 @@ import com.shadow.storyvault.ui.tools.CreativeQuestionsViewModel
 import com.shadow.storyvault.ui.tools.IdeaMixerScreen
 import com.shadow.storyvault.ui.tools.IdeaMixerViewModel
 import com.shadow.storyvault.ui.tools.ToolsHubScreen
-import com.shadow.storyvault.ui.tools.guide.ScriptGuideScreen
-import com.shadow.storyvault.ui.tools.guide.ScriptGuideViewModel
+import com.shadow.storyvault.ui.tools.guide.LaboratoryScreen
+import com.shadow.storyvault.ui.tools.guide.LaboratoryViewModel
 import com.shadow.storyvault.ui.scenarios.ScenarioEditorScreen
 import com.shadow.storyvault.ui.scenarios.ScenarioEditorViewModel
 import com.shadow.storyvault.ui.search.SearchScreen
@@ -52,16 +60,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 
 object Routes {
     const val Projects = "projects"
-    const val Library = "library"
     const val LibraryNew = "library/new"
     const val Idea = "library/idea/{ideaId}"
-    const val Tools = "tools"
     const val Mixer = "tools/mixer"
     const val MixerNew = "tools/mixer/new"
     const val Questions = "tools/questions"
     const val Guide = "tools/guide"
     const val Workspace = "project/{projectId}?fromGuide={fromGuide}"
-    const val EventTypes = "project/{projectId}/event-types?x={x}&y={y}"
     const val Event = "project/{projectId}/event/{eventId}"
     const val CharacterNew = "project/{projectId}/character/new"
     const val CharacterBuilder = "project/{projectId}/character/builder"
@@ -70,10 +75,15 @@ object Routes {
     const val Note = "project/{projectId}/note/{noteId}"
     const val Search = "project/{projectId}/search"
 
+    const val Review = "project/{projectId}/review"
+    const val Secrets = "project/{projectId}/secrets?secretId={secretId}"
+
+    fun review(projectId: String) = "project/$projectId/review"
+    fun secrets(projectId: String, secretId: String? = null) =
+        "project/$projectId/secrets" + if (secretId == null) "" else "?secretId=$secretId"
+
     fun workspace(id: String, fromGuide: Boolean = false) =
         if (fromGuide) "project/$id?fromGuide=true" else "project/$id"
-    fun eventTypes(projectId: String, x: Float, y: Float) =
-        "project/$projectId/event-types?x=$x&y=$y"
     fun event(projectId: String, eventId: String) = "project/$projectId/event/$eventId"
     fun characterNew(projectId: String) = "project/$projectId/character/new"
     fun characterBuilder(projectId: String) = "project/$projectId/character/builder"
@@ -92,6 +102,14 @@ fun StoryVaultRoot() {
     val theme by listVm.themeMode.collectAsStateWithLifecycle()
     StoryVaultTheme(themeMode = theme) {
         StoryVaultNavHost(application, listVm)
+        val saves = application.container.saves
+        val failed by saves.failed.collectAsStateWithLifecycle()
+        if (failed) AlertDialog(
+            onDismissRequest = saves::failureSeen,
+            title = { Text("No se ha podido guardar") },
+            text = { Text("Lo último que has escrito puede no estar guardado. Comprueba que queda espacio en el dispositivo y cópialo antes de salir.") },
+            confirmButton = { TextButton(onClick = saves::failureSeen) { Text("Entendido") } }
+        )
     }
 }
 
@@ -106,20 +124,21 @@ private fun StoryVaultNavHost(
 
     NavHost(navController = nav, startDestination = Routes.Projects) {
         composable(Routes.Projects) {
-            ProjectListScreen(
-                viewModel = listVm,
-                onOpenProject = { id -> nav.navigate(Routes.workspace(id)) },
-                onOpenLibrary = { nav.navigate(Routes.Library) },
-                onOpenTools = { nav.navigate(Routes.Tools) }
-            )
-        }
-        composable(Routes.Tools) {
-            ToolsHubScreen(
-                onBack = { nav.popBackStack() },
-                onOpenMixer = { nav.navigate(Routes.Mixer) },
-                onOpenQuestions = { nav.navigate(Routes.Questions) },
-                onOpenGuide = { nav.navigate(Routes.Guide) }
-            )
+            HomeShell { tab ->
+                when (tab) {
+                    HomeTab.Stories -> ProjectListScreen(listVm) { id -> nav.navigate(Routes.workspace(id)) }
+                    HomeTab.Library -> LibraryScreen(
+                        viewModel = viewModel(factory = LibraryViewModel.factory(application)),
+                        onCreate = { nav.navigate(Routes.LibraryNew) },
+                        onOpenIdea = { id -> nav.navigate(Routes.idea(id)) }
+                    )
+                    HomeTab.Workshop -> ToolsHubScreen(
+                        onOpenMixer = { nav.navigate(Routes.Mixer) },
+                        onOpenQuestions = { nav.navigate(Routes.Questions) },
+                        onOpenGuide = { nav.navigate(Routes.Guide) }
+                    )
+                }
+            }
         }
         composable(Routes.Mixer) {
             val mixer: IdeaMixerViewModel = viewModel(
@@ -147,11 +166,11 @@ private fun StoryVaultNavHost(
             )
         }
         composable(Routes.Guide) {
-            val guide: ScriptGuideViewModel = viewModel(
-                factory = ScriptGuideViewModel.factory(application)
+            val laboratory: LaboratoryViewModel = viewModel(
+                factory = LaboratoryViewModel.factory(application)
             )
-            ScriptGuideScreen(
-                viewModel = guide,
+            LaboratoryScreen(
+                viewModel = laboratory,
                 onBack = { nav.popBackStack() },
                 onProjectCreated = { id ->
                     nav.navigate(Routes.workspace(id, fromGuide = true)) {
@@ -171,15 +190,6 @@ private fun StoryVaultNavHost(
                 onSavedIdea = { id -> nav.navigate(Routes.idea(id)) }
             )
         }
-        composable(Routes.Library) {
-            val vm: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(application))
-            LibraryScreen(
-                viewModel = vm,
-                onBack = { nav.popBackStack() },
-                onCreate = { nav.navigate(Routes.LibraryNew) },
-                onOpenIdea = { id -> nav.navigate(Routes.idea(id)) }
-            )
-        }
         composable(Routes.LibraryNew) {
             IdeaCategoryPickerScreen(
                 onBack = { nav.popBackStack() },
@@ -187,7 +197,7 @@ private fun StoryVaultNavHost(
                     scope.launch {
                         val id = app.container.ideaRepository.createIdea(category)
                         nav.navigate(Routes.idea(id)) {
-                            popUpTo(Routes.Library)
+                            popUpTo(Routes.Projects)
                             launchSingleTop = true
                         }
                     }
@@ -228,12 +238,11 @@ private fun StoryVaultNavHost(
             WorkspaceScreen(
                 viewModel = vm,
                 welcomeMessage = if (fromGuide) {
-                    "¡Proyecto creado! Tu borrador ya está listo para desarrollarlo."
+                    "Historia creada. Ya puedes seguir desarrollándola."
                 } else {
                     null
                 },
                 onBack = { nav.popBackStack() },
-                onCreateEvent = { x, y -> nav.navigate(Routes.eventTypes(projectId, x, y)) },
                 onOpenEvent = { eventId -> nav.navigate(Routes.event(projectId, eventId)) },
                 onOpenCharacter = { id -> nav.navigate(Routes.character(projectId, id)) },
                 onCreateCharacter = {
@@ -261,31 +270,60 @@ private fun StoryVaultNavHost(
                         nav.navigate(Routes.note(projectId, id))
                     }
                 },
-                onSearch = { nav.navigate(Routes.search(projectId)) }
+                onSearch = { nav.navigate(Routes.search(projectId)) },
+                onOpenReview = { nav.navigate(Routes.review(projectId)) },
+                onOpenSecrets = { nav.navigate(Routes.secrets(projectId)) }
             )
         }
         composable(
-            route = Routes.EventTypes,
+            route = Routes.Review,
+            arguments = listOf(navArgument("projectId") { type = NavType.StringType })
+        ) { entry ->
+            val projectId = entry.arguments?.getString("projectId") ?: return@composable
+            val workspace = sharedWorkspace(application, projectId, nav)
+            val review by workspace.review.collectAsStateWithLifecycle()
+            val events by workspace.events.collectAsStateWithLifecycle()
+            ReviewScreen(
+                review = review,
+                hasEvents = events.isNotEmpty(),
+                onBack = { nav.popBackStack() },
+                onOpen = { target ->
+                    when (target) {
+                        is ReviewTarget.OfEvent -> nav.navigate(Routes.event(projectId, target.id))
+                        is ReviewTarget.OfCharacter -> nav.navigate(Routes.character(projectId, target.id))
+                        is ReviewTarget.OfScenario -> nav.navigate(Routes.scenario(projectId, target.id))
+                        is ReviewTarget.OfSecret -> nav.navigate(Routes.secrets(projectId, target.id))
+                        ReviewTarget.Timeline, ReviewTarget.Threads -> {
+                            workspace.setTab(WorkspaceTab.Timeline)
+                            nav.popBackStack()
+                        }
+                    }
+                },
+                onAccept = { key, value -> workspace.setFindingAccepted(key, value) }
+            )
+        }
+        composable(
+            route = Routes.Secrets,
             arguments = listOf(
                 navArgument("projectId") { type = NavType.StringType },
-                navArgument("x") { type = NavType.FloatType; defaultValue = 160f },
-                navArgument("y") { type = NavType.FloatType; defaultValue = 160f }
+                navArgument("secretId") { type = NavType.StringType; nullable = true; defaultValue = null }
             )
         ) { entry ->
             val projectId = entry.arguments?.getString("projectId") ?: return@composable
-            val x = entry.arguments?.getFloat("x") ?: 160f
-            val y = entry.arguments?.getFloat("y") ?: 160f
             val workspace = sharedWorkspace(application, projectId, nav)
-            EventTypePickerScreen(
-                onBack = { nav.popBackStack() },
-                onConfirm = { types ->
-                    workspace.createEvent(types, x, y) { eventId ->
-                        nav.navigate(Routes.event(projectId, eventId)) {
-                            popUpTo(Routes.workspace(projectId))
-                            launchSingleTop = true
-                        }
-                    }
-                }
+            val secrets by workspace.secrets.collectAsStateWithLifecycle()
+            val events by workspace.events.collectAsStateWithLifecycle()
+            SecretsScreen(
+                secrets = secrets,
+                events = events,
+                openId = entry.arguments?.getString("secretId"),
+                newSecret = {
+                    val now = VaultRepository.now()
+                    Secret(VaultRepository.newId(), projectId, "", "", SecretKind.MYSTERY, now, now)
+                },
+                onSave = { workspace.saveSecret(it) },
+                onDelete = { workspace.deleteSecret(it) },
+                onBack = { nav.popBackStack() }
             )
         }
         composable(
@@ -308,6 +346,7 @@ private fun StoryVaultNavHost(
             val connections by workspace.connections.collectAsStateWithLifecycle()
             val relations by workspace.eventRelations.collectAsStateWithLifecycle()
             val events by workspace.events.collectAsStateWithLifecycle()
+            val secrets by workspace.secrets.collectAsStateWithLifecycle()
             EventEditorScreen(
                 viewModel = editor,
                 acts = acts,
@@ -317,6 +356,7 @@ private fun StoryVaultNavHost(
                 connections = connections,
                 relations = relations,
                 events = events,
+                secrets = secrets,
                 onBack = { nav.popBackStack() },
                 onDelete = {
                     workspace.deleteEvent(eventId)
@@ -330,6 +370,8 @@ private fun StoryVaultNavHost(
                 onDeleteRelation = workspace::deleteEventRelation,
                 onOpenCharacter = { id -> nav.navigate(Routes.character(projectId, id)) },
                 onOpenScenario = { id -> nav.navigate(Routes.scenario(projectId, id)) },
+                onOpenEvent = { id -> nav.navigate(Routes.event(projectId, id)) },
+                onOpenSecret = { id -> nav.navigate(Routes.secrets(projectId, id)) },
                 onDuplicate = {
                     workspace.duplicateEvent(eventId) { newId ->
                         nav.navigate(Routes.event(projectId, newId))
@@ -393,10 +435,19 @@ private fun StoryVaultNavHost(
             )
             val characters by workspace.characters.collectAsStateWithLifecycle()
             val events by workspace.events.collectAsStateWithLifecycle()
+            val relationships by workspace.relationships.collectAsStateWithLifecycle()
+            val stages by workspace.stages.collectAsStateWithLifecycle()
+            val acts by workspace.acts.collectAsStateWithLifecycle()
             CharacterEditorScreen(
                 viewModel = editor,
-                allCharacters = characters,
-                allEvents = events,
+                characters = characters,
+                relationships = relationships,
+                stages = stages,
+                events = events,
+                acts = acts,
+                onOpenCharacter = { id -> nav.navigate(Routes.character(projectId, id)) },
+                onSaveRelationship = { rel, steps -> workspace.saveRelationship(rel, steps) },
+                onDeleteRelationship = { workspace.deleteRelationship(it) },
                 onBack = { nav.popBackStack() },
                 onDelete = {
                     workspace.deleteCharacter(characterId)
@@ -420,9 +471,12 @@ private fun StoryVaultNavHost(
                 factory = ScenarioEditorViewModel.factory(application, scenarioId)
             )
             val events by workspace.events.collectAsStateWithLifecycle()
+            val characters by workspace.characters.collectAsStateWithLifecycle()
             ScenarioEditorScreen(
                 viewModel = editor,
                 events = events,
+                characters = characters,
+                onOpenCharacter = { id -> nav.navigate(Routes.character(projectId, id)) },
                 onBack = { nav.popBackStack() },
                 onDelete = {
                     workspace.deleteScenario(scenarioId)
@@ -447,7 +501,8 @@ private fun StoryVaultNavHost(
                 onBack = { nav.popBackStack() },
                 onOpenEvent = { id -> nav.navigate(Routes.event(projectId, id)) },
                 onOpenCharacter = { id -> nav.navigate(Routes.character(projectId, id)) },
-                onOpenScenario = { id -> nav.navigate(Routes.scenario(projectId, id)) }
+                onOpenScenario = { id -> nav.navigate(Routes.scenario(projectId, id)) },
+                onOpenNote = { id -> nav.navigate(Routes.note(projectId, id)) }
             )
         }
         composable(

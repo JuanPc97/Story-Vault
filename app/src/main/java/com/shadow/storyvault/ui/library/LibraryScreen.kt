@@ -1,51 +1,59 @@
 package com.shadow.storyvault.ui.library
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FilterList
+import com.shadow.storyvault.ui.components.CreateButton
+import com.shadow.storyvault.ui.components.SearchField
+import com.shadow.storyvault.ui.components.ScrollRow
+import com.shadow.storyvault.ui.components.VaultTopBar
+import com.shadow.storyvault.ui.components.VaultCard
+import com.shadow.storyvault.ui.theme.StoryType
+import com.shadow.storyvault.ui.components.plural
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import android.app.Application
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.ViewModule
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,11 +64,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.shadow.storyvault.StoryVaultApplication
 import com.shadow.storyvault.data.model.Idea
+import com.shadow.storyvault.domain.IdeaCategory
 import com.shadow.storyvault.domain.IdeaFilters
 import com.shadow.storyvault.domain.IdeaLibraryQuery
 import com.shadow.storyvault.domain.IdeaQuickFilter
+import com.shadow.storyvault.domain.IdeaStatus
 import com.shadow.storyvault.domain.IdeaTags
+import com.shadow.storyvault.domain.LibraryCatalog
 import com.shadow.storyvault.domain.LibraryImportResult
+import com.shadow.storyvault.domain.LibraryLayout
+import com.shadow.storyvault.domain.LibraryViewMode
 import com.shadow.storyvault.ui.components.EmptyState
 import com.shadow.storyvault.ui.components.SelectableChip
 import com.shadow.storyvault.ui.theme.AppDimens
@@ -75,6 +88,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val app = application as StoryVaultApplication
     private val repo = app.container.ideaRepository
     private val exporter = app.container.libraryExporter
+    private val prefs = app.container.preferences
 
     private val query = MutableStateFlow("")
     private val filters = MutableStateFlow(IdeaFilters.NONE)
@@ -87,6 +101,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val searchQuery = query.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
     val ideaFilters = filters.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), IdeaFilters.NONE)
     val quickFilter = quick.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), IdeaQuickFilter.ALL)
+    val viewMode = prefs.libraryViewMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryViewMode.NORMAL)
 
     val visibleIdeas = combine(ideas, query, filters, quick) { list, q, f, preset ->
         IdeaLibraryQuery.visible(list, q, f, preset)
@@ -106,6 +122,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         } else {
             value
         }
+    }
+
+    fun setViewMode(mode: LibraryViewMode) {
+        viewModelScope.launch { prefs.setLibraryViewMode(mode) }
+    }
+
+    fun toggleTag(tag: String) {
+        filters.value = filters.value.toggleTag(tag)
+    }
+
+    fun clearBrowse() {
+        query.value = ""
+        filters.value = IdeaFilters.NONE
+        quick.value = IdeaQuickFilter.ALL
     }
 
     fun toggleFavorite(idea: Idea) {
@@ -155,11 +185,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
-    onBack: () -> Unit,
     onCreate: () -> Unit,
     onOpenIdea: (String) -> Unit
 ) {
@@ -168,13 +196,16 @@ fun LibraryScreen(
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val filters by viewModel.ideaFilters.collectAsStateWithLifecycle()
     val quick by viewModel.quickFilter.collectAsStateWithLifecycle()
+    val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val importMessage by viewModel.importMessage.collectAsStateWithLifecycle()
-    val tags = remember(all) {
-        all.flatMap { it.tags }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
-    }
+    val catalogTags = remember(all) { LibraryCatalog.tagsOf(all) }
     var menu by remember { mutableStateOf(false) }
+    var modes by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
+    var showTagPicker by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<String?>(null) }
+    val gridState = rememberLazyStaggeredGridState()
+    val browseActive = query.isNotBlank() || filters.isActive || quick != IdeaQuickFilter.ALL
     val context = LocalContext.current
     val importer = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -192,122 +223,82 @@ fun LibraryScreen(
         }
     }
 
+    LaunchedEffect(query, filters, quick, viewMode) {
+        gridState.scrollToItem(0)
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Biblioteca")
-                        Text(
-                            "Ideas narrativas",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            VaultTopBar("Biblioteca", null, subtitle = if (all.isEmpty()) null else plural(all.size, "idea", "ideas")) {
+                Box {
+                    IconButton(onClick = { modes = true }) { Icon(iconFor(viewMode), "Cambiar la vista") }
+                    DropdownMenu(modes, { modes = false }) {
+                        LibraryViewMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                { Text(mode.label) }, { modes = false; viewModel.setViewMode(mode) },
+                                leadingIcon = { Icon(iconFor(mode), null) },
+                                trailingIcon = if (mode == viewMode) ({ Icon(Icons.Outlined.Check, "Vista actual") }) else null
+                            )
+                        }
                     }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Outlined.MoreVert, "Más")
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Más") }
+                    DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Exportar biblioteca") },
-                            onClick = {
-                                menu = false
-                                viewModel.exportLibrary()
-                            }
+                            { Text("Exportar biblioteca") }, { menu = false; viewModel.exportLibrary() },
+                            leadingIcon = { Icon(Icons.Outlined.IosShare, null) }
                         )
                         DropdownMenuItem(
-                            text = { Text("Importar biblioteca") },
-                            onClick = {
-                                menu = false
-                                importer.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
-                            }
+                            { Text("Importar biblioteca") },
+                            { menu = false; importer.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
+                            leadingIcon = { Icon(Icons.Outlined.FileDownload, null) }
                         )
                     }
                 }
-            )
+            }
         },
-        floatingActionButton = {
-            FloatingActionButton(onClick = onCreate) {
-                Icon(Icons.Outlined.Add, contentDescription = "Nueva idea")
-            }
-        }
+        floatingActionButton = { if (all.isNotEmpty()) CreateButton("Idea", onCreate) }
     ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = viewModel::setQuery,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppDimens.spaceMd),
-                label = { Text("Buscar en la biblioteca…") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                singleLine = true
+        if (all.isEmpty()) {
+            EmptyState(
+                title = "Ideas sin dueño",
+                body = "Lo que se te ocurre y aún no pertenece a ninguna historia. Con un título basta.",
+                actionLabel = "Guardar una idea", onAction = onCreate, modifier = Modifier.fillMaxSize().padding(padding)
             )
-            LibraryFilterActionButton(
-                filters = filters,
-                onOpen = { showFilters = true },
-                onClear = { viewModel.setFilters(IdeaFilters.NONE) },
-                modifier = Modifier.padding(horizontal = AppDimens.spaceXs)
+            return@Scaffold
+        }
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            SearchField(
+                query, viewModel::setQuery, "Buscar en la biblioteca", Modifier.padding(horizontal = AppDimens.spaceMd)
             )
-            FlowRow(
-                modifier = Modifier.padding(horizontal = AppDimens.spaceMd),
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-            ) {
+            ScrollRow(Modifier.padding(vertical = 4.dp), padding = AppDimens.spaceMd) {
+                SelectableChip(
+                    filters.isActive, { showFilters = true }, if (filters.isActive) filters.chipLabel else "Filtrar",
+                    leadingIcon = Icons.Outlined.FilterList
+                )
                 IdeaQuickFilter.entries.forEach { preset ->
-                    SelectableChip(
-                        selected = quick == preset,
-                        onClick = { viewModel.setQuick(preset) },
-                        label = preset.label
-                    )
+                    SelectableChip(quick == preset, { viewModel.setQuick(preset) }, preset.label)
                 }
             }
-            Spacer(Modifier.height(AppDimens.spaceSm))
-            if (all.isEmpty()) {
-                EmptyState(
-                    title = "La biblioteca está vacía",
-                    body = "Guarda aquí ideas sueltas: un título basta. Las plantillas ayudan a pensar, nunca son obligatorias.",
-                    actionLabel = "Nueva idea",
-                    onAction = onCreate
-                )
-            } else if (visible.isEmpty()) {
+            ActiveFilterChips(filters, viewModel::setFilters) { showTagPicker = true }
+            if (visible.isEmpty()) {
                 EmptyState(
                     title = "Nada coincide",
-                    body = "Prueba otra búsqueda o limpia los filtros.",
-                    actionLabel = if (filters.isActive) "Limpiar filtros" else null,
-                    onAction = if (filters.isActive) {
-                        { viewModel.setFilters(IdeaFilters.NONE) }
-                    } else {
-                        null
-                    }
+                    body = "Prueba con otra palabra o quita algún filtro.",
+                    actionLabel = if (browseActive) "Ver todas" else null,
+                    onAction = if (browseActive) viewModel::clearBrowse else null,
+                    modifier = Modifier.weight(1f)
                 )
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = AppDimens.spaceMd,
-                        end = AppDimens.spaceMd,
-                        bottom = 88.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm),
-                    modifier = Modifier.fillMaxSize()
+            } else BoxWithConstraints(Modifier.weight(1f)) {
+                LazyVerticalStaggeredGrid(
+                    StaggeredGridCells.Fixed(LibraryLayout.columns(viewMode, maxWidth.value.toInt())), Modifier.fillMaxSize(),
+                    state = gridState,
+                    contentPadding = PaddingValues(start = AppDimens.spaceMd, end = AppDimens.spaceMd, top = 4.dp, bottom = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceSm), verticalItemSpacing = AppDimens.spaceSm
                 ) {
                     items(visible, key = { it.id }) { idea ->
-                        IdeaCard(
-                            idea = idea,
-                            onOpen = { onOpenIdea(idea.id) },
-                            onToggleFavorite = { viewModel.toggleFavorite(idea) }
-                        )
+                        IdeaCard(idea, viewMode, { onOpenIdea(idea.id) }, { viewModel.toggleFavorite(idea) }, Modifier.animateItem())
                     }
                 }
             }
@@ -317,9 +308,22 @@ fun LibraryScreen(
     if (showFilters) {
         LibraryFilterSheet(
             filters = filters,
-            availableTags = tags,
+            availableTags = catalogTags,
             onChange = viewModel::setFilters,
+            onOpenTags = { showTagPicker = true },
             onDismiss = { showFilters = false }
+        )
+    }
+
+    if (showTagPicker) {
+        LibraryTagPickerDialog(
+            title = "Filtrar por etiquetas",
+            tags = catalogTags,
+            selected = filters.tags,
+            onToggle = viewModel::toggleTag,
+            onDismiss = { showTagPicker = false },
+            helper = "Se muestran las ideas que tengan cualquiera de las etiquetas elegidas.",
+            onClear = { viewModel.setFilters(filters.copy(tags = emptySet())) }
         )
     }
 
@@ -359,59 +363,66 @@ fun LibraryScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun iconFor(mode: LibraryViewMode): ImageVector = when (mode) {
+    LibraryViewMode.COMPACT -> Icons.Outlined.Apps
+    LibraryViewMode.NORMAL -> Icons.Outlined.GridView
+    LibraryViewMode.LARGE -> Icons.Outlined.ViewModule
+    LibraryViewMode.LIST -> Icons.AutoMirrored.Outlined.ViewList
+}
+
+@Composable
+private fun ActiveFilterChips(filters: IdeaFilters, onChange: (IdeaFilters) -> Unit, onOpenTags: () -> Unit) {
+    if (!filters.isActive) return
+    ScrollRow(Modifier.padding(bottom = 4.dp), padding = AppDimens.spaceMd) {
+        filters.categories.forEach { id ->
+            SelectableChip(true, { onChange(filters.withoutCategory(id)) }, IdeaCategory.fromId(id).title)
+        }
+        filters.statuses.forEach { id ->
+            SelectableChip(true, { onChange(filters.withoutStatus(id)) }, IdeaStatus.fromId(id).label)
+        }
+        if (filters.favoriteOnly) SelectableChip(true, { onChange(filters.copy(favoriteOnly = false)) }, "Favoritas")
+        if (filters.tags.isNotEmpty()) SelectableChip(true, onOpenTags, filters.tagsChipLabel)
+    }
+}
+
 @Composable
 private fun IdeaCard(
     idea: Idea,
+    mode: LibraryViewMode,
     onOpen: () -> Unit,
-    onToggleFavorite: () -> Unit
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier
 ) {
-    Card(
-        onClick = onOpen,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(AppDimens.spaceMd)
-        ) {
+    val content = LibraryLayout.card(idea, mode)
+    val compact = mode == LibraryViewMode.COMPACT
+    VaultCard(modifier.fillMaxWidth(), onClick = onOpen) {
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp, top = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IdeaGlyph(idea.category, if (compact) 24.dp else 28.dp)
                 Text(
-                    idea.title.ifBlank { "Sin título" },
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    if (compact) "" else idea.category.title, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp)
                 )
-                IconButton(onClick = onToggleFavorite) {
-                    Icon(
-                        Icons.Outlined.Star,
-                        contentDescription = if (idea.favorite) "Quitar de favoritas" else "Marcar favorita",
-                        tint = if (idea.favorite) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outline
-                    )
-                }
+                FavoriteButton(idea.favorite, onToggleFavorite, Modifier.offset(x = 12.dp))
             }
             Text(
-                "${idea.category.emoji} ${idea.category.label} · ${idea.status.label}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                content.title, style = if (compact) StoryType.small else StoryType.subtitle,
+                maxLines = if (compact) 3 else 4, overflow = TextOverflow.Ellipsis
             )
-            if (idea.tags.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs),
-                    modifier = Modifier.padding(top = AppDimens.spaceXs)
-                ) {
-                    idea.tags.take(4).forEach { tag ->
-                        Text(
-                            IdeaTags.display(tag),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+            if (!compact) idea.description.trim().ifBlank { null }?.let {
+                Text(
+                    it, style = StoryType.excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (mode == LibraryViewMode.NORMAL) 4 else 6, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
+            val line = listOfNotNull(idea.status.label.takeIf { !compact && idea.status != IdeaStatus.IDEA }) +
+                content.tags.map { IdeaTags.display(it) }
+            if (line.isNotEmpty()) Text(
+                line.joinToString("  "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp)
+            )
         }
     }
 }

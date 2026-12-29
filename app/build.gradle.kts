@@ -34,6 +34,23 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests {
+            // Robolectric dibuja las pantallas reales en la JVM: tests de UI y capturas sin emulador.
+            isIncludeAndroidResources = true
+            all {
+                it.maxHeapSize = "1536m"
+                // Un proceso por clase: Room y DataStore guardan estado estático entre pruebas.
+                it.setForkEvery(1)
+                it.maxParallelForks = 3
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                it.systemProperty(
+                    "storyvault.capturas",
+                    layout.buildDirectory.dir("capturas").get().asFile.absolutePath
+                )
+            }
+        }
+    }
     sourceSets {
         getByName("test") {
             resources.srcDir("$projectDir/schemas")
@@ -67,6 +84,9 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     testImplementation(libs.junit)
     testImplementation(libs.sqlite.jdbc)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

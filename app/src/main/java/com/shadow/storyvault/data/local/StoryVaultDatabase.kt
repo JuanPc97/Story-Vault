@@ -16,8 +16,10 @@ import com.shadow.storyvault.data.local.dao.IdeaDao
 import com.shadow.storyvault.data.local.dao.IdeaSectionDao
 import com.shadow.storyvault.data.local.dao.NoteDao
 import com.shadow.storyvault.data.local.dao.ProjectDao
+import com.shadow.storyvault.data.local.dao.RelationshipStageDao
 import com.shadow.storyvault.data.local.dao.ScenarioDao
 import com.shadow.storyvault.data.local.dao.ScriptConfigDao
+import com.shadow.storyvault.data.local.dao.SecretDao
 import com.shadow.storyvault.data.local.dao.StoryLineDao
 import com.shadow.storyvault.data.local.entity.ActEntity
 import com.shadow.storyvault.data.local.entity.CharacterEntity
@@ -31,8 +33,11 @@ import com.shadow.storyvault.data.local.entity.IdeaEntity
 import com.shadow.storyvault.data.local.entity.IdeaSectionEntity
 import com.shadow.storyvault.data.local.entity.NoteEntity
 import com.shadow.storyvault.data.local.entity.ProjectEntity
+import com.shadow.storyvault.data.local.entity.RelationshipStageEntity
 import com.shadow.storyvault.data.local.entity.ScenarioEntity
 import com.shadow.storyvault.data.local.entity.ScriptConfigEntity
+import com.shadow.storyvault.data.local.entity.SecretEntity
+import com.shadow.storyvault.data.local.entity.SecretEventEntity
 import com.shadow.storyvault.data.local.entity.StoryLineEntity
 
 @Database(
@@ -51,9 +56,12 @@ import com.shadow.storyvault.data.local.entity.StoryLineEntity
         EventRelationEntity::class,
         ScriptConfigEntity::class,
         IdeaEntity::class,
-        IdeaSectionEntity::class
+        IdeaSectionEntity::class,
+        RelationshipStageEntity::class,
+        SecretEntity::class,
+        SecretEventEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class StoryVaultDatabase : RoomDatabase() {
@@ -70,6 +78,8 @@ abstract class StoryVaultDatabase : RoomDatabase() {
     abstract fun scenarioDao(): ScenarioDao
     abstract fun eventRelationDao(): EventRelationDao
     abstract fun scriptConfigDao(): ScriptConfigDao
+    abstract fun relationshipStageDao(): RelationshipStageDao
+    abstract fun secretDao(): SecretDao
     abstract fun ideaDao(): IdeaDao
     abstract fun ideaSectionDao(): IdeaSectionDao
 }
@@ -185,3 +195,64 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         )
     }
 }
+
+/** Solo añade: columnas con valor por defecto y tablas nuevas. No reescribe ninguna fila existente. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `projects` ADD COLUMN `synopsis` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `projects` ADD COLUMN `status` TEXT NOT NULL DEFAULT 'active'")
+        db.execSQL("ALTER TABLE `characters` ADD COLUMN `backstory` TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `relationship_stages` (
+                `id` TEXT NOT NULL,
+                `relationshipId` TEXT NOT NULL,
+                `eventId` TEXT,
+                `label` TEXT NOT NULL,
+                `note` TEXT NOT NULL,
+                `sortOrder` INTEGER NOT NULL,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`relationshipId`) REFERENCES `character_relationships`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`eventId`) REFERENCES `events`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_relationship_stages_relationshipId` ON `relationship_stages` (`relationshipId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_relationship_stages_eventId` ON `relationship_stages` (`eventId`)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `secrets` (
+                `id` TEXT NOT NULL,
+                `projectId` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `truth` TEXT NOT NULL,
+                `kind` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_secrets_projectId` ON `secrets` (`projectId`)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `secret_events` (
+                `secretId` TEXT NOT NULL,
+                `eventId` TEXT NOT NULL,
+                `role` TEXT NOT NULL,
+                `note` TEXT NOT NULL,
+                PRIMARY KEY(`secretId`, `eventId`),
+                FOREIGN KEY(`secretId`) REFERENCES `secrets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`eventId`) REFERENCES `events`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_secret_events_eventId` ON `secret_events` (`eventId`)")
+    }
+}
+
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)

@@ -33,6 +33,13 @@ class ImageStore(private val context: Context) {
         }.getOrNull()
     }
 
+    /** Hace suya una imagen ya comprobada y devuelve su nueva ruta. */
+    fun adopt(file: File): String {
+        val name = "${UUID.randomUUID()}.jpg"
+        file.copyTo(File(imagesDir, name))
+        return "images/$name"
+    }
+
     fun delete(relativePath: String?) {
         resolve(relativePath)?.delete()
     }

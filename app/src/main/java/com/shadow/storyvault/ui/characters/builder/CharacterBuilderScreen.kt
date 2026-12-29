@@ -1,5 +1,21 @@
 package com.shadow.storyvault.ui.characters.builder
 
+import androidx.compose.foundation.layout.Box
+import com.shadow.storyvault.ui.components.readable
+import com.shadow.storyvault.ui.components.VaultTopBar
+import com.shadow.storyvault.ui.components.VaultCard
+import com.shadow.storyvault.ui.components.VaultField
+import com.shadow.storyvault.ui.components.PageField
+import com.shadow.storyvault.ui.components.SearchField
+import com.shadow.storyvault.ui.components.ThreadProgress
+import com.shadow.storyvault.ui.theme.StoryType
+import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.size
+import com.shadow.storyvault.ui.components.keepVisibleOnFocus
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -11,27 +27,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,10 +73,6 @@ import com.shadow.storyvault.ui.components.SectionLabel
 import com.shadow.storyvault.ui.components.SelectableChip
 import com.shadow.storyvault.ui.components.editorWindowInsets
 import com.shadow.storyvault.ui.theme.AppDimens
-import com.shadow.storyvault.ui.tools.guide.GuideChoiceCard
-import com.shadow.storyvault.ui.tools.guide.GuideCustomField
-import com.shadow.storyvault.ui.tools.guide.GuideSearchField
-import com.shadow.storyvault.ui.tools.guide.GuideTextField
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -142,7 +149,6 @@ class CharacterBuilderViewModel(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CharacterBuilderScreen(
     viewModel: CharacterBuilderViewModel,
@@ -167,30 +173,12 @@ fun CharacterBuilderScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        if (draft.showingResult) "Personaje listo"
-                        else "Crear con ayuda"
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (draft.showingResult || draft.step != CharacterBuilderStep.FUNCTION) {
-                            viewModel.goBack()
-                        } else {
-                            requestLeave()
-                        }
-                    }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver") }
-                },
-                actions = {
-                    if (!draft.showingResult) {
-                        TextButton(onClick = viewModel::rollSurprise) {
-                            Text("🎲")
-                        }
-                    }
-                }
-            )
+            VaultTopBar(
+                if (draft.showingResult) "Así es" else "Descubrir un personaje",
+                { if (draft.showingResult || draft.step != CharacterBuilderStep.FUNCTION) viewModel.goBack() else requestLeave() }
+            ) {
+                if (!draft.showingResult) IconButton(onClick = viewModel::rollSurprise) { Icon(Icons.Outlined.Casino, "Sorpréndeme") }
+            }
         },
         bottomBar = {
             if (!draft.showingResult) {
@@ -203,32 +191,22 @@ fun CharacterBuilderScreen(
             }
         }
     ) { padding ->
+        Box(
+            Modifier.fillMaxSize().editorWindowInsets(padding).verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter
+        ) {
         Column(
-            Modifier
-                .fillMaxSize()
-                .editorWindowInsets(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(AppDimens.spaceMd),
+            Modifier.readable().fillMaxWidth().padding(AppDimens.spaceMd),
             verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)
         ) {
             if (!draft.showingResult) {
                 BuilderProgress(draft)
                 LiveSummaryCard(draft)
-                GuideTextField(
-                    value = draft.name,
-                    onValueChange = viewModel::setName,
-                    label = "Nombre",
-                    hint = "Puedes dejarlo y usar «Personaje sin nombre»"
+                PageField(
+                    draft.name, viewModel::setName, "Nombre, si ya lo sabes", Modifier.fillMaxWidth(), singleLine = true,
+                    style = StoryType.title
                 )
-                Text(
-                    "${draft.step.emoji}  ${draft.step.prompt}",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    "Nada es obligatorio. Elige solo lo que te inspire.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(draft.step.prompt, style = StoryType.headline, modifier = Modifier.padding(top = AppDimens.spaceXs))
                 when (draft.step) {
                     CharacterBuilderStep.FUNCTION -> FunctionStep(draft, viewModel)
                     CharacterBuilderStep.ARCHETYPE -> ArchetypeStep(draft, viewModel)
@@ -247,6 +225,7 @@ fun CharacterBuilderScreen(
                 )
             }
             Spacer(Modifier.height(16.dp))
+        }
         }
     }
 
@@ -274,60 +253,43 @@ fun CharacterBuilderScreen(
 
 @Composable
 private fun BuilderProgress(draft: CharacterBuilderDraft) {
-    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXxs)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "Paso ${draft.progressNumber} de ${draft.progressTotal}",
-                style = MaterialTheme.typography.titleSmall
-            )
-            Text(
-                "${draft.progressNumber} / ${draft.progressTotal}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        LinearProgressIndicator(
-            progress = { draft.progressFraction },
-            modifier = Modifier.fillMaxWidth()
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ThreadProgress(draft.progressFraction, Modifier.fillMaxWidth().height(7.dp), color = MaterialTheme.colorScheme.primary)
         Text(
-            draft.step.label,
-            style = MaterialTheme.typography.labelSmall,
+            "${draft.step.label} · ${draft.progressNumber} de ${draft.progressTotal}", style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
 
+/** Lo que se lleva decidido, en una frase corrida. */
 @Composable
 private fun LiveSummaryCard(draft: CharacterBuilderDraft) {
     val snap = CharacterBuilder.snapshot(draft)
-    val chips = listOfNotNull(
-        snap.name.takeIf { it.isNotBlank() }?.let { "👤 $it" },
-        snap.role.takeIf { it.isNotBlank() }?.let { "🎭 $it" },
-        snap.archetype.takeIf { it.isNotBlank() }?.let { "🧭 $it" },
-        snap.goal.takeIf { it.isNotBlank() }?.let { "🎯 $it" },
-        snap.motivation.takeIf { it.isNotBlank() }?.let { "💗 $it" },
-        snap.weakness.takeIf { it.isNotBlank() }?.let { "🪨 $it" },
-        snap.traits.takeIf { it.isNotBlank() }?.let { "✨ $it" }
+    val known = listOf(snap.role, snap.archetype, snap.goal, snap.motivation, snap.weakness, snap.traits).filter { it.isNotBlank() }
+    if (known.isEmpty()) return
+    Text(
+        known.joinToString(" · "), style = StoryType.excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 3, overflow = TextOverflow.Ellipsis
     )
-    if (chips.size <= 1 && draft.name.isBlank()) return
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+}
+
+@Composable
+private fun OptionCard(title: String, description: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    VaultCard(
+        Modifier.fillMaxWidth().semantics { this.selected = selected }, onClick = onClick,
+        color = if (selected) colors.primaryContainer else colors.surface, border = if (selected) colors.primary else colors.outlineVariant
     ) {
-        Column(Modifier.padding(horizontal = AppDimens.spaceSm, vertical = AppDimens.spaceXs)) {
-            Text("Tu personaje", style = MaterialTheme.typography.titleSmall)
-            Text(
-                chips.joinToString("   "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2
-            )
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                if (description.isNotBlank()) Text(
+                    description, style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+                )
+            }
+            if (selected) Icon(Icons.Outlined.Check, null, Modifier.padding(start = 8.dp).size(20.dp), tint = colors.primary)
         }
     }
 }
@@ -447,16 +409,7 @@ private fun LimitsStep(draft: CharacterBuilderDraft, viewModel: CharacterBuilder
 
 @Composable
 private fun ArcStep(draft: CharacterBuilderDraft, viewModel: CharacterBuilderViewModel) {
-    GuideChoiceCard(
-        choice = GuideChoice(
-            id = CharacterBuilderIds.NO_ARC,
-            icon = "⬜",
-            title = "Sin arco definido todavía",
-            description = "No todos los personajes necesitan cambiar. Puedes dejarlo abierto."
-        ),
-        selected = draft.noArc,
-        onClick = { viewModel.selectArc(CharacterBuilderIds.NO_ARC) }
-    )
+    OptionCard("Sin arco definido todavía", "No todos los personajes necesitan cambiar. Puedes dejarlo abierto.", draft.noArc, { viewModel.selectArc(CharacterBuilderIds.NO_ARC) })
     if (!draft.noArc) {
         BankBlock(
             bankId = GuideIds.BANK_ARC,
@@ -480,25 +433,9 @@ private fun ResultStage(
     onEdit: () -> Unit
 ) {
     val card = CharacterBuilder.resultCard(draft)
-    Text(
-        "Personaje listo",
-        style = MaterialTheme.typography.headlineSmall
-    )
-    Text(
-        "Revisa lo descubierto. Luego puedes seguir editando la ficha con normalidad.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            Modifier.padding(AppDimens.spaceMd),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-        ) {
-            Text(card.name, style = MaterialTheme.typography.titleLarge)
+    VaultCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(AppDimens.spaceMd), verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)) {
+            Text(card.name, style = StoryType.headline)
             ResultLine("Función", card.role)
             ResultLine("Arquetipo", card.archetype)
             ResultLine("Objetivo", card.goal)
@@ -514,18 +451,20 @@ private fun ResultStage(
         enabled = !creating,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text(if (creating) "Creando…" else "✓  Crear personaje")
+        Text(if (creating) "Creando…" else "Crear personaje")
     }
     OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
-        Text("←  Seguir editando")
+        Text("Seguir editando")
     }
 }
 
 @Composable
 private fun ResultLine(label: String, value: String) {
     if (value.isBlank()) return
-    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, style = MaterialTheme.typography.bodyMedium)
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = StoryType.small)
+    }
 }
 
 @Composable
@@ -539,6 +478,8 @@ private fun BuilderNavBar(
         Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .wrapContentWidth()
+            .readable()
             .padding(horizontal = AppDimens.spaceMd, vertical = AppDimens.spaceSm),
         horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceSm),
         verticalAlignment = Alignment.CenterVertically
@@ -579,7 +520,7 @@ private fun BankBlock(
     val showSearch = choices.size >= CharacterBuilder.SEARCH_FROM
     SuggestionRow(suggestions, pick.ids, onSelect)
     if (showSearch) {
-        GuideSearchField(value = query, onValueChange = { query = it }, hint = searchHint)
+        SearchField(query, { query = it }, searchHint)
     }
     if (query.isNotBlank() && visible.isEmpty()) {
         Text(
@@ -593,40 +534,16 @@ private fun BankBlock(
             SectionLabel(category)
         }
         items.forEach { choice ->
-            GuideChoiceCard(
-                choice = choice,
-                selected = if (multi) choice.id in pick.ids else choice.id in pick.ids,
-                onClick = { onSelect(choice.id) }
-            )
+            OptionCard(choice.title, choice.description, choice.id in pick.ids, { onSelect(choice.id) })
         }
     }
-    GuideChoiceCard(
-        choice = GuideChoice(
-            id = CharacterBuilderIds.CUSTOM,
-            icon = "✏️",
-            title = customTitle,
-            description = "Se guarda en el resumen de este personaje, no en el banco."
-        ),
-        selected = pick.usesCustom,
-        onClick = { onSelect(CharacterBuilderIds.CUSTOM) }
-    )
+    OptionCard(customTitle, "Se guarda en el resumen de este personaje, no en el banco.", pick.usesCustom, { onSelect(CharacterBuilderIds.CUSTOM) })
     AnimatedVisibility(visible = pick.usesCustom || (keepCustomWithBank && pick.customText.isNotBlank())) {
         Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)) {
             if (pick.usesCustom || keepCustomWithBank) {
-                GuideCustomField(
-                    value = pick.customText,
-                    onValueChange = onCustomText,
-                    label = customTitle,
-                    hint = customHint
-                )
+                VaultField(pick.customText, onCustomText, Modifier.keepVisibleOnFocus(), label = customTitle, placeholder = customHint, minLines = 2)
                 if (showCustomDescription && pick.usesCustom) {
-                    GuideCustomField(
-                        value = pick.customDescription,
-                        onValueChange = onCustomDescription,
-                        label = "Nota (opcional)",
-                        hint = customDescriptionHint.ifBlank { "Si quieres, añade una nota" },
-                        minLines = 2
-                    )
+                    VaultField(pick.customDescription, onCustomDescription, Modifier.keepVisibleOnFocus(), label = "Nota (opcional)", placeholder = customDescriptionHint.ifBlank { "Si quieres, añade una nota" }, minLines = 2)
                 }
             }
         }
@@ -644,39 +561,24 @@ private fun TraitBank(
     var query by rememberSaveable { mutableStateOf("") }
     val visible = if (query.isBlank()) choices else choices.filter { NarrativeBank.matches(it, query) }
     val groups = NarrativeBank.grouped(visible)
-    GuideSearchField(value = query, onValueChange = { query = it }, hint = "Buscar rasgo…")
+    SearchField(query, { query = it }, "Buscar rasgo…")
     groups.forEach { (category, items) ->
         if (category.isNotBlank()) SectionLabel(category)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items.forEach { choice ->
                 SelectableChip(
                     selected = choice.id in pick.ids,
                     onClick = { onToggle(choice.id) },
-                    label = "${choice.icon} ${choice.title}"
+                    label = choice.title
                 )
             }
         }
     }
-    GuideChoiceCard(
-        choice = GuideChoice(
-            id = CharacterBuilderIds.CUSTOM,
-            icon = "✏️",
-            title = "Describir personalidad",
-            description = "Texto libre. Puedes usarlo solo o junto a los rasgos."
-        ),
-        selected = pick.usesCustom,
-        onClick = { onToggle(CharacterBuilderIds.CUSTOM) }
-    )
+    OptionCard("Describir personalidad", "Texto libre. Puedes usarlo solo o junto a los rasgos.", pick.usesCustom, { onToggle(CharacterBuilderIds.CUSTOM) })
     if (pick.usesCustom) {
-        GuideCustomField(
-            value = pick.customText,
-            onValueChange = onCustom,
-            label = "Personalidad",
-            hint = "Cómo se mueve, habla o se esconde"
-        )
+        VaultField(pick.customText, onCustom, Modifier.keepVisibleOnFocus(), label = "Personalidad", placeholder = "Cómo se mueve, habla o se esconde", minLines = 2)
     }
 }
 
@@ -695,14 +597,13 @@ private fun SuggestionRow(
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         suggestions.forEach { choice ->
             SelectableChip(
                 selected = choice.id in selectedIds,
                 onClick = { onSelect(choice.id) },
-                label = "${choice.icon} ${choice.title}"
+                label = choice.title
             )
         }
     }
@@ -718,11 +619,11 @@ private fun SurpriseDialog(
     val preview = CharacterBuilder.resultCard(CharacterBuilder.applySurprise(CharacterBuilder.start(), surprise))
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("🎲  Sorpréndeme") },
+        title = { Text("¿Qué tal alguien así?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)) {
                 Text(
-                    "Una combinación al azar del banco. No crea el personaje ni toca a los demás.",
+                    "Al azar. Podrás cambiarlo todo después.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -737,10 +638,10 @@ private fun SurpriseDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onUse) { Text("✓  Usar estas opciones") }
+            TextButton(onClick = onUse) { Text("Me sirve") }
         },
         dismissButton = {
-            TextButton(onClick = onReroll) { Text("🎲  Otra combinación") }
+            TextButton(onClick = onReroll) { Text("Otro") }
         }
     )
 }

@@ -17,7 +17,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -41,35 +40,7 @@ fun GuideProgressHeader(
     session: GuideSession,
     modifier: Modifier = Modifier
 ) {
-    val step = LaboratoryFlow.current(session)
-    val stage = step.stage ?: session.current
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "${stage.emoji}  ${stage.label}",
-                style = MaterialTheme.typography.titleSmall
-            )
-            Text(
-                "${session.progressNumber} / ${session.progressTotal}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        LinearProgressIndicator(
-            progress = { session.progressFraction },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            "Paso ${session.progressNumber} de ${session.progressTotal}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
-    }
+    LaboratoryModeProgress(session, modifier)
 }
 
 @Composable

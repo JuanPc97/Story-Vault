@@ -2,6 +2,7 @@ package com.shadow.storyvault.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -18,7 +19,7 @@ fun ProjectPickerDialog(
     projects: List<Project>,
     onPick: (Project) -> Unit,
     onDismiss: () -> Unit,
-    emptyMessage: String = "No hay proyectos todavía."
+    emptyMessage: String = "No hay historias todavía."
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -29,12 +30,14 @@ fun ProjectPickerDialog(
             } else {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                     items(projects, key = { it.id }) { project ->
-                        TextButton(
-                            onClick = { onPick(project) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(project.name, modifier = Modifier.fillMaxWidth())
-                        }
+                        VaultRow(
+                            title = project.name,
+                            authored = true,
+                            leading = {
+                                StoryCover(project.id, project.name, project.imagePath, Modifier.size(30.dp, 42.dp))
+                            },
+                            onClick = { onPick(project) }
+                        )
                     }
                 }
             }

@@ -1,5 +1,6 @@
 package com.shadow.storyvault.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -11,7 +12,20 @@ data class ProjectEntity(
     val name: String,
     val imagePath: String?,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(defaultValue = "") val synopsis: String = "",
+    @ColumnInfo(defaultValue = "active") val status: String = "active"
+)
+
+/** Recuento por proyecto para la estantería. No es una tabla. */
+data class ProjectSummaryRow(
+    val projectId: String,
+    val events: Int,
+    val written: Int,
+    val characters: Int,
+    val scenarios: Int,
+    val notes: Int,
+    val lastEvent: String?
 )
 
 @Entity(
@@ -80,7 +94,8 @@ data class CharacterEntity(
     val motivation: String,
     val fear: String,
     val arc: String,
-    val notes: String
+    val notes: String,
+    @ColumnInfo(defaultValue = "") val backstory: String = ""
 )
 
 @Entity(
@@ -231,6 +246,84 @@ data class CharacterRelationshipEntity(
     val characterBId: String,
     val type: String,
     val description: String?
+)
+
+/** Un momento en la evolución de una relación, con el acontecimiento que la cambió si lo hay. */
+@Entity(
+    tableName = "relationship_stages",
+    foreignKeys = [
+        ForeignKey(
+            entity = CharacterRelationshipEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["relationshipId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = EventEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["eventId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index("relationshipId"), Index("eventId")]
+)
+data class RelationshipStageEntity(
+    @PrimaryKey val id: String,
+    val relationshipId: String,
+    val eventId: String?,
+    val label: String,
+    val note: String,
+    val sortOrder: Int
+)
+
+/** Algo que la historia oculta o promete: misterio, anticipación o promesa al lector. */
+@Entity(
+    tableName = "secrets",
+    foreignKeys = [
+        ForeignKey(
+            entity = ProjectEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["projectId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("projectId")]
+)
+data class SecretEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val title: String,
+    val truth: String,
+    val kind: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+/** Dónde se siembra una pista (`clue`) o se revela la verdad (`reveal`). */
+@Entity(
+    tableName = "secret_events",
+    primaryKeys = ["secretId", "eventId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = SecretEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["secretId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = EventEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["eventId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("eventId")]
+)
+data class SecretEventEntity(
+    val secretId: String,
+    val eventId: String,
+    val role: String,
+    val note: String
 )
 
 @Entity(

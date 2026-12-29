@@ -1,5 +1,9 @@
 # Arquitectura StoryVault V1
 
+> **Diciembre de 2026.** Este documento describe la primera versión. Desde entonces han cambiado la navegación, la cronología, el lienzo,
+> el guardado (`SaveQueue` y `Draft`), la base de datos (versión 5) y las copias de seguridad (`ProjectBackup`).
+> El detalle está en [INFORME_FINAL.md](INFORME_FINAL.md).
+
 ## Qué había antes
 
 Plantilla vacía de Android Studio: Compose + Material 3, `minSdk 29`, un `Hello Android`. Sin Room, sin navegación, sin dominio.

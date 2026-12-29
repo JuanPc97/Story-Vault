@@ -124,7 +124,7 @@ class LaboratorySpineTest {
         assertTrue(suggestions.any { it.seat == NarrativeSeat.RIVAL })
         assertEquals(before, Laboratory.currentLedger(session))
         val routed = ScriptGuide.goToStep(session, LaboratorySpine.stepIdFor(NarrativeSeat.RIVAL))
-        assertEquals(LaboratoryFlow.STEP_CHARACTERS, routed.currentStepId)
+        assertEquals(LaboratoryFlow.STEP_CONSTRUCTION, routed.currentStepId)
         assertEquals(session.answers, routed.answers)
         assertEquals(before, Laboratory.currentLedger(routed))
         assertFalse(LaboratorySpine.suggestionText(suggestions.first { it.seat == NarrativeSeat.RIVAL }).contains("MISSING"))

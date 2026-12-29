@@ -196,7 +196,7 @@ data class HistoryEntry(
 data class GuideSession(
     val started: Boolean = false,
     val current: GuideStage = GuideStage.IDEA,
-    val currentStepId: String = GuideIds.IDEA_TYPE,
+    val currentStepId: String = GuideIds.IDEA_TITLE,
     val answers: Map<String, GuideAnswer> = emptyMap(),
     val characters: List<GuideCharacterDraft> = emptyList(),
     val plotBeats: List<GuidePlotBeat> = emptyList(),

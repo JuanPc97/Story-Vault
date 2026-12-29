@@ -8,12 +8,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,9 +34,10 @@ import com.shadow.storyvault.domain.ProjectFilters
 import com.shadow.storyvault.ui.components.CompactSelectRow
 import com.shadow.storyvault.ui.components.SectionLabel
 import com.shadow.storyvault.ui.components.SelectableChip
+import com.shadow.storyvault.ui.components.VaultSheet
 import com.shadow.storyvault.ui.theme.AppDimens
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FilterSheet(
     filters: ProjectFilters,
@@ -43,31 +48,16 @@ fun FilterSheet(
     onDismiss: () -> Unit
 ) {
     var pickingType by remember { mutableStateOf(false) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    VaultSheet(
+        title = "Filtrar",
+        subtitle = "Afecta al lienzo y a la cronología. No borra nada.",
+        onDismiss = onDismiss,
+        actions = {
+            if (filters.isActive) TextButton(onClick = { onChange(ProjectFilters.NONE) }) { Text("Limpiar") }
+        }
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = AppDimens.spaceMd)
-                .padding(bottom = AppDimens.spaceLg),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)
-        ) {
-            Text("Filtros", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Solo ocultan en lienzo y línea temporal. No borran nada.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (filters.isActive) {
-                TextButton(onClick = { onChange(ProjectFilters.NONE) }) {
-                    Text("Limpiar filtros")
-                }
-            }
-
-            SectionLabel("Línea argumental")
+        Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)) {
+            SectionLabel("Trama")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs),
                 verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
@@ -92,7 +82,7 @@ fun FilterSheet(
                 SelectableChip(
                     selected = filters.unassigned,
                     onClick = { onChange(filters.copy(unassigned = !filters.unassigned)) },
-                    label = "Sin línea"
+                    label = "Sin trama"
                 )
             }
 
@@ -125,7 +115,7 @@ fun FilterSheet(
                 ?.let { EventTypeKind.fromId(it)?.label }
                 ?: "Todos"
             CompactSelectRow(
-                label = "Tipo de evento",
+                label = "Tipo de acontecimiento",
                 value = typeLabel,
                 onClick = { pickingType = !pickingType }
             )
@@ -155,7 +145,7 @@ fun FilterSheet(
                 }
             }
 
-            SectionLabel("Escenario")
+            SectionLabel("Lugar")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs),
                 verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
@@ -183,6 +173,7 @@ fun FilterSheet(
     }
 }
 
+/** Embudo con el número de filtros activos. Mantiene a mano el modo de quitarlos. */
 @Composable
 fun FilterActionButton(
     filters: ProjectFilters,
@@ -191,17 +182,17 @@ fun FilterActionButton(
     modifier: Modifier = Modifier
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onOpen) {
-            Text(
-                filters.chipLabel,
-                color = if (filters.isActive) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurface
-            )
+        IconButton(onClick = onOpen) {
+            BadgedBox(badge = { if (filters.isActive) Badge { Text("${filters.activeCount}") } }) {
+                Icon(
+                    Icons.Outlined.FilterList,
+                    contentDescription = if (filters.isActive) "Filtros: ${filters.activeCount} activos" else "Filtrar",
+                    tint = if (filters.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         if (filters.isActive) {
-            TextButton(onClick = onClear) {
-                Text("Limpiar filtros")
-            }
+            IconButton(onClick = onClear) { Icon(Icons.Outlined.Close, contentDescription = "Limpiar filtros") }
         }
     }
 }

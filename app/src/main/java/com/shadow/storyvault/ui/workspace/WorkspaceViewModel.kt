@@ -1,5 +1,25 @@
 package com.shadow.storyvault.ui.workspace
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import com.shadow.storyvault.ui.timeline.TimeView
+import android.net.Uri
+import com.shadow.storyvault.data.model.RelationshipStage
+import com.shadow.storyvault.data.model.Secret
+import com.shadow.storyvault.domain.CanvasLayout
+import com.shadow.storyvault.domain.CanvasPlacement
+import com.shadow.storyvault.domain.EventOrder
+import com.shadow.storyvault.domain.ProjectStatus
+import com.shadow.storyvault.domain.ReviewFinding
+import com.shadow.storyvault.domain.ReviewInput
+import com.shadow.storyvault.domain.StoryProgress
+import com.shadow.storyvault.domain.StoryReview
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -21,7 +41,6 @@ import com.shadow.storyvault.domain.ConnectionKind
 import com.shadow.storyvault.domain.EditDiff
 import com.shadow.storyvault.domain.EventRelationType
 import com.shadow.storyvault.domain.ProjectFilters
-import com.shadow.storyvault.domain.ProjectSearch
 import com.shadow.storyvault.domain.ProjectSearchResults
 import com.shadow.storyvault.domain.ScriptConfig
 import com.shadow.storyvault.domain.StoryLineKind
@@ -36,6 +55,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class ReviewState(
+    val pending: List<ReviewFinding> = emptyList(),
+    val accepted: List<ReviewFinding> = emptyList(),
+    /** Falso hasta terminar la primera lectura: no es lo mismo «nada» que «aún no se sabe». */
+    val ready: Boolean = false
+)
+
+data class NewEvent(
+    val title: String,
+    val typeIds: List<String> = emptyList(),
+    val actId: String? = null,
+    val storyLineId: String? = null,
+    val position: Pair<Float, Float>? = null
+)
+
 class WorkspaceViewModel(
     application: Application,
     val projectId: String
@@ -43,14 +77,24 @@ class WorkspaceViewModel(
 
     private val repo = (application as StoryVaultApplication).container.repository
     private val prefs = (application as StoryVaultApplication).container.preferences
+    private val saves = (application as StoryVaultApplication).container.saves
     private val history = UndoHistory(limit = 80)
     private var applyingHistory = false
 
-    private val _tab = MutableStateFlow(WorkspaceTab.Canvas)
+    private val _tab = MutableStateFlow(WorkspaceTab.Overview)
     val tab: StateFlow<WorkspaceTab> = _tab.asStateFlow()
 
     private val _castSection = MutableStateFlow(CastSection.Characters)
     val castSection: StateFlow<CastSection> = _castSection.asStateFlow()
+
+    private val _textSection = MutableStateFlow(TextSection.Notes)
+    val textSection: StateFlow<TextSection> = _textSection.asStateFlow()
+
+    private val _timeView = MutableStateFlow(TimeView.Loom)
+    val timeView: StateFlow<TimeView> = _timeView.asStateFlow()
+
+    /** Encuadre del lienzo: aquí sobrevive al cambio de pestaña y al giro del dispositivo. */
+    var canvasView: CanvasLayout.View? = null
 
     private val _filters = MutableStateFlow(ProjectFilters.NONE)
     val filters: StateFlow<ProjectFilters> = _filters.asStateFlow()
@@ -75,6 +119,14 @@ class WorkspaceViewModel(
 
     fun setTab(tab: WorkspaceTab) {
         _tab.value = tab
+    }
+
+    fun setTextSection(section: TextSection) {
+        _textSection.value = section
+    }
+
+    fun setTimeView(view: TimeView) {
+        _timeView.value = view
     }
 
     fun setCastSection(section: CastSection) {
@@ -140,6 +192,39 @@ class WorkspaceViewModel(
     val relationships: StateFlow<List<CharacterRelationship>> = repo.observeRelationships(projectId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val stages: StateFlow<List<RelationshipStage>> = repo.observeRelationshipStages(projectId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val secrets: StateFlow<List<Secret>> = repo.observeSecrets(projectId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val accepted: StateFlow<Set<String>> = prefs.acceptedFindings(projectId)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** Revisión de continuidad: pendientes y ya aceptadas. Se recalcula al cambiar la historia. */
+    @OptIn(FlowPreview::class)
+    val review: StateFlow<ReviewState> = combine(
+        combine(acts, events, storyLines, ::Triple),
+        combine(characters, scenarios, eventRelations, ::Triple),
+        combine(connections, secrets, ::Pair),
+        accepted
+    ) { (a, e, l), (c, s, r), (links, sec), ok ->
+        val all = StoryReview.analyze(ReviewInput(a, e, l, c, s, r, links, sec))
+        ReviewState(all.filter { it.key !in ok }, all.filter { it.key in ok }, ready = true)
+    }.debounce(120).flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReviewState())
+
+    val progress: StateFlow<StoryProgress?> = combine(acts, events) { a, e -> StoryProgress.of(a, e) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setFindingAccepted(key: String, value: Boolean) = launch {
+        val current = accepted.value
+        // Se descartan de paso las claves que ya no corresponden a nada.
+        val live = review.value.accepted.map { it.key }.toSet()
+        prefs.setAcceptedFindings(projectId, if (value) (current intersect live) + key else current - key)
+    }
+
     val scriptConfig: StateFlow<ScriptConfig> = repo.observeScriptConfig(projectId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScriptConfig.NARRATIVE)
 
@@ -153,6 +238,26 @@ class WorkspaceViewModel(
     }
 
     fun renameProject(name: String) = launch { repo.renameProject(projectId, name) }
+
+    fun updateDetails(synopsis: String, status: ProjectStatus) =
+        launch { repo.updateProjectDetails(projectId, synopsis, status) }
+
+    fun setCover(uri: Uri?) = launch {
+        val images = getApplication<StoryVaultApplication>().container.imageStore
+        val previous = project.value?.imagePath
+        val path = uri?.let { withContext(Dispatchers.IO) { images.copyFromUri(it) } ?: return@launch }
+        repo.updateProjectImage(projectId, path)
+        images.delete(previous)
+    }
+
+    fun saveRelationship(relationship: CharacterRelationship, stages: List<RelationshipStage>) =
+        launch { repo.saveRelationship(relationship, stages) }
+
+    fun deleteRelationship(id: String) = launch { repo.deleteRelationship(projectId, id) }
+
+    fun saveSecret(secret: Secret) = launch { repo.saveSecret(secret) }
+
+    fun deleteSecret(id: String) = launch { repo.deleteSecret(projectId, id) }
 
     fun addAct(name: String) = launch { repo.addAct(projectId, name) }
     fun renameAct(act: Act, name: String) = launch { repo.upsertAct(act.copy(name = name)) }
@@ -222,11 +327,36 @@ class WorkspaceViewModel(
         launch { repo.updateNoteCanvasPosition(id, x, y, projectId) }
 
     fun moveEventOrder(eventId: String, toIndex: Int, visibleIds: List<String> = emptyList()) = launch {
-        val before = repo.getEvents(projectId).map { it.id }
-        val visible = visibleIds.ifEmpty { before }
-        repo.moveEventOrder(projectId, eventId, toIndex, visible)
-        val after = repo.getEvents(projectId).map { it.id }
-        push(UndoCommand.TimelineMove(eventId, before, after))
+        val eventsBefore = repo.getEvents(projectId)
+        val before = eventsBefore.map { it.id }
+        repo.moveEventOrder(projectId, eventId, toIndex, visibleIds.ifEmpty { before })
+        val moved = repo.getEvents(projectId)
+        val at = moved.indexOfFirst { it.id == eventId }
+        if (at < 0) return@launch
+        // Soltarlo dentro de otro acto lo lleva a ese acto: así los actos no quedan mezclados.
+        val own = moved[at].actId
+        val act = EventOrder.actAt(own, moved.getOrNull(at - 1)?.actId, moved.getOrNull(at + 1)?.actId)
+        val changed = act != null && own != null && act != own
+        if (changed) repo.setEventsAct(projectId, listOf(eventId), act!!)
+        push(
+            UndoCommand.TimelineMove(
+                eventId, before, moved.map { it.id },
+                actBefore = own.takeIf { changed }, actAfter = act.takeIf { changed }
+            )
+        )
+    }
+
+    fun moveEventToAct(eventId: String, actId: String) = launch {
+        val eventsBefore = repo.getEvents(projectId)
+        val own = eventsBefore.find { it.id == eventId }?.actId
+        if (own == actId) return@launch
+        repo.moveEventToAct(projectId, eventId, actId)
+        push(
+            UndoCommand.TimelineMove(
+                eventId, eventsBefore.map { it.id }, repo.getEvents(projectId).map { it.id },
+                actBefore = own, actAfter = actId
+            )
+        )
     }
 
     fun deleteEvent(id: String) = deleteEvents(listOf(id))
@@ -271,6 +401,36 @@ class WorkspaceViewModel(
         push(UndoCommand.EventsCreated(snapshot))
         onCreated(id)
     }
+
+    /** Creación rápida: basta un título. Si no se da sitio en el lienzo, busca uno libre a la derecha. */
+    fun createEvent(draft: NewEvent, onCreated: (String) -> Unit = {}) = launch {
+        val density = getApplication<Application>().resources.displayMetrics.density
+        val w = 176f * density
+        val h = 118f * density
+        val current = repo.getEvents(projectId)
+        val anchor = current.lastOrNull { it.actId == draft.actId } ?: current.lastOrNull()
+        val (x, y) = draft.position ?: CanvasPlacement.findFree(
+            preferredX = anchor?.let { it.canvasX + w * 1.25f } ?: (40f * density),
+            preferredY = anchor?.canvasY ?: (40f * density),
+            cardWidth = w,
+            cardHeight = h,
+            occupied = current.map { CanvasPlacement.Rect(it.canvasX, it.canvasY, w, h) }
+        )
+        val id = repo.createEvent(
+            projectId = projectId,
+            typeIds = draft.typeIds,
+            canvasX = x,
+            canvasY = y,
+            actId = draft.actId,
+            storyLineId = draft.storyLineId,
+            title = draft.title
+        )
+        push(UndoCommand.EventsCreated(repo.captureEvents(projectId, listOf(id))))
+        onCreated(id)
+    }
+
+    fun arrangeCanvas(cardW: Float, cardH: Float, gapX: Float, gapY: Float) =
+        moveEvents(CanvasLayout.arrangeByAct(events.value, acts.value, cardW, cardH, gapX, gapY))
 
     fun recordEventEdit(before: Event, after: Event) {
         if (EditDiff.sameEvent(before, after)) return
@@ -359,18 +519,16 @@ class WorkspaceViewModel(
 
     fun deleteScenario(id: String) = launch { repo.deleteScenario(projectId, id) }
 
-    fun setSearchQuery(query: String) = launch {
+    private var searching: Job? = null
+
+    /** El texto se refleja al instante; la búsqueda espera a que se deje de teclear. */
+    fun setSearchQuery(query: String) {
         _searchQuery.value = query
-        val local = ProjectSearch.query(query, events.value, characters.value, scenarios.value)
-        if (query.isBlank()) {
-            _searchResults.value = ProjectSearchResults.NONE
-            return@launch
-        }
-        _searchResults.value = local
-        if (events.value.isEmpty() && characters.value.isEmpty() && scenarios.value.isEmpty()) {
-            _searchResults.value = repo.search(projectId, query)
-        } else if (query.trim().length >= 2) {
-            _searchResults.value = repo.search(projectId, query)
+        searching?.cancel()
+        searching = viewModelScope.launch {
+            if (query.isNotBlank()) delay(120)
+            saves.drain()
+            _searchResults.value = if (query.isBlank()) ProjectSearchResults.NONE else repo.search(projectId, query)
         }
     }
 
@@ -398,16 +556,19 @@ class WorkspaceViewModel(
 
     private suspend fun applyUndo(command: UndoCommand) {
         when (command) {
-            is UndoCommand.EventEdit -> repo.upsertEvent(command.before)
+            is UndoCommand.EventEdit -> repo.saveEventContent(command.before)
             is UndoCommand.CanvasMove -> repo.updateEventCanvasPositions(
                 projectId,
                 command.moves.map { Triple(it.eventId, it.fromX, it.fromY) }
             )
-            is UndoCommand.TimelineMove -> repo.writeTemporalOrder(projectId, command.orderBefore)
+            is UndoCommand.TimelineMove -> {
+                command.actBefore?.let { repo.setEventsAct(projectId, listOf(command.eventId), it) }
+                repo.writeTemporalOrder(projectId, command.orderBefore)
+            }
             is UndoCommand.EventsCreated -> repo.deleteEvents(projectId, command.snapshot.eventIds)
             is UndoCommand.EventsDeleted -> repo.restoreDeletedEvents(projectId, command.snapshot)
-            is UndoCommand.CharacterEdit -> repo.upsertCharacter(command.before)
-            is UndoCommand.ScenarioEdit -> repo.upsertScenario(command.before)
+            is UndoCommand.CharacterEdit -> repo.saveCharacterContent(command.before)
+            is UndoCommand.ScenarioEdit -> repo.saveScenarioContent(command.before)
             is UndoCommand.StoryLineCreated -> repo.deleteStoryLine(projectId, command.line.id)
             is UndoCommand.StoryLineDeleted -> repo.restoreStoryLine(
                 command.line,
@@ -423,16 +584,19 @@ class WorkspaceViewModel(
 
     private suspend fun applyRedo(command: UndoCommand) {
         when (command) {
-            is UndoCommand.EventEdit -> repo.upsertEvent(command.after)
+            is UndoCommand.EventEdit -> repo.saveEventContent(command.after)
             is UndoCommand.CanvasMove -> repo.updateEventCanvasPositions(
                 projectId,
                 command.moves.map { Triple(it.eventId, it.toX, it.toY) }
             )
-            is UndoCommand.TimelineMove -> repo.writeTemporalOrder(projectId, command.orderAfter)
+            is UndoCommand.TimelineMove -> {
+                command.actAfter?.let { repo.setEventsAct(projectId, listOf(command.eventId), it) }
+                repo.writeTemporalOrder(projectId, command.orderAfter)
+            }
             is UndoCommand.EventsCreated -> repo.restoreDeletedEvents(projectId, command.snapshot)
             is UndoCommand.EventsDeleted -> repo.deleteEvents(projectId, command.snapshot.eventIds)
-            is UndoCommand.CharacterEdit -> repo.upsertCharacter(command.after)
-            is UndoCommand.ScenarioEdit -> repo.upsertScenario(command.after)
+            is UndoCommand.CharacterEdit -> repo.saveCharacterContent(command.after)
+            is UndoCommand.ScenarioEdit -> repo.saveScenarioContent(command.after)
             is UndoCommand.StoryLineCreated -> repo.upsertStoryLine(command.line)
             is UndoCommand.StoryLineDeleted -> repo.deleteStoryLine(projectId, command.line.id)
             is UndoCommand.RelationAdded -> repo.updateEventRelation(command.relation)
@@ -455,8 +619,12 @@ class WorkspaceViewModel(
 
     private fun eventsById(): Map<String, Event> = events.value.associateBy { it.id }
 
+    /** Antes de tocar nada, termina de escribirse lo que venga de un editor. */
     private fun launch(block: suspend () -> Unit) {
-        viewModelScope.launch { block() }
+        viewModelScope.launch {
+            saves.drain()
+            block()
+        }
     }
 
     companion object {

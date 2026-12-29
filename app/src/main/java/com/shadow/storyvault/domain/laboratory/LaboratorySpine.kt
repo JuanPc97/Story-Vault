@@ -1,13 +1,13 @@
 package com.shadow.storyvault.domain.laboratory
 
-import com.shadow.storyvault.domain.guide.GuideIds
 import com.shadow.storyvault.domain.guide.GuideSession
 import com.shadow.storyvault.domain.guide.HistoryEntry
 import com.shadow.storyvault.domain.guide.LaboratoryFlow
 import com.shadow.storyvault.domain.narrative.NarrativeSeat
 
 /**
- * Presentación y política de visibilidad del spine. No altera Deriver, Replay ni Bind.
+ * Presentación y visibilidad del spine. PlotStage solo sesga ofertas;
+ * no equivale a Acto I / II / III del proyecto.
  */
 object LaboratorySpine {
 
@@ -67,11 +67,7 @@ object LaboratorySpine {
         return "Tu historia podría beneficiarse de alguien que ocupe el papel de $role."
     }
 
-    fun stepIdFor(seat: NarrativeSeat): String = when (seat) {
-        NarrativeSeat.PROTAGONIST -> GuideIds.PROTAGONIST_ARCHETYPE
-        NarrativeSeat.ANTAGONIST, NarrativeSeat.AUTHORITY -> GuideIds.CONFLICT_ANTAGONIST_MODEL
-        else -> LaboratoryFlow.STEP_CHARACTERS
-    }
+    fun stepIdFor(seat: NarrativeSeat): String = LaboratoryFlow.STEP_CONSTRUCTION
 
     fun withPicked(
         current: Map<String, String>,

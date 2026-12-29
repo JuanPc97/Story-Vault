@@ -2,6 +2,7 @@ package com.shadow.storyvault.domain.guide
 
 import com.shadow.storyvault.data.model.Act
 import com.shadow.storyvault.data.model.Character
+import com.shadow.storyvault.data.model.CharacterRelationship
 import com.shadow.storyvault.data.model.Event
 import com.shadow.storyvault.data.model.EventRelation
 import com.shadow.storyvault.data.model.Note
@@ -28,7 +29,9 @@ data class GuideEventDraft(
     val typeIds: List<String> = emptyList(),
     val markerIds: List<String> = emptyList(),
     val actIndex: Int = 0,
-    val temporalOrder: Int = 0
+    val temporalOrder: Int = 0,
+    val laboratory: Boolean = false,
+    val ledgerCharacterIds: List<String> = emptyList()
 )
 
 data class GuideConversionDraft(
@@ -58,7 +61,8 @@ data class GuideProjectBlueprint(
     val scenarios: List<Scenario>,
     val events: List<Event>,
     val notes: List<Note>,
-    val relations: List<EventRelation>
+    val relations: List<EventRelation>,
+    val characterRelationships: List<CharacterRelationship> = emptyList()
 )
 
 /**
@@ -84,17 +88,18 @@ object GuideConversion {
     )
 
     fun canConvert(session: GuideSession): Boolean {
-        val prepared = ScriptGuide.prepareStage(session.copy(current = GuideStage.SUMMARY))
+        val prepared = LaboratoryProjectConversion.prepare(session)
         if (ScriptGuide.displayValue(prepared, GuideIds.IDEA_TITLE).isNotBlank()) return true
         if (ScriptGuide.displayValue(prepared, GuideIds.IDEA_PREMISE).isNotBlank()) return true
         if (prepared.characters.any { it.role == GuideCharacterRole.PROTAGONIST && it.hasContent() }) {
             return true
         }
+        if (LaboratoryProjectConversion.hasConvertibleHistory(prepared)) return true
         return collectEventDrafts(prepared).isNotEmpty()
     }
 
     fun toDraft(session: GuideSession): GuideConversionDraft {
-        val prepared = ScriptGuide.prepareStage(session.copy(current = GuideStage.SUMMARY))
+        val prepared = LaboratoryProjectConversion.prepare(session)
         val title = ScriptGuide.displayValue(prepared, GuideIds.IDEA_TITLE)
             .ifBlank { DEFAULT_PROJECT_NAME }
         val premise = ScriptGuide.displayValue(prepared, GuideIds.IDEA_PREMISE)
@@ -132,8 +137,8 @@ object GuideConversion {
         now: () -> Long = { System.currentTimeMillis() }
     ): GuideProjectBlueprint? {
         if (!canConvert(session)) return null
-        val draft = toDraft(session)
-        val prepared = ScriptGuide.prepareStage(session.copy(current = GuideStage.SUMMARY))
+        val prepared = LaboratoryProjectConversion.prepare(session)
+        val draft = toDraft(prepared)
         val timestamp = now()
         val projectId = newId()
 
@@ -186,6 +191,9 @@ object GuideConversion {
             emptyList()
         }
 
+        val draftToProject = draft.characters.mapIndexed { index, characterDraft ->
+            characterDraft.id to characters[index].id
+        }.toMap()
         val events = draft.events.map { eventDraft ->
             val act = acts.getOrNull(eventDraft.actIndex) ?: acts.first()
             Event(
@@ -199,7 +207,11 @@ object GuideConversion {
                 importance = importanceFor(eventDraft.slot),
                 actId = act.id,
                 storyLineIds = listOf(mainLine.id),
-                characterIds = emptyList(),
+                characterIds = LaboratoryProjectConversion.projectCharacterIds(
+                    prepared,
+                    eventDraft.ledgerCharacterIds,
+                    draftToProject
+                ),
                 canvasX = 80f + eventDraft.temporalOrder * 240f,
                 canvasY = 140f,
                 temporalOrder = eventDraft.temporalOrder,
@@ -213,14 +225,18 @@ object GuideConversion {
             )
         }
 
+        val goalLine = LaboratoryProjectConversion.goalSummaryLine(prepared)
+        val summaryText = listOf(draft.summaryNote, goalLine)
+            .filter { !it.isNullOrBlank() }
+            .joinToString("\n\n")
         val notes = buildList {
-            if (draft.summaryNote.isNotBlank()) {
+            if (summaryText.isNotBlank()) {
                 add(
                     Note(
                         id = newId(),
                         projectId = projectId,
                         title = SUMMARY_NOTE_TITLE,
-                        text = draft.summaryNote,
+                        text = summaryText,
                         canvasX = null,
                         canvasY = null,
                         createdAt = timestamp,
@@ -230,7 +246,20 @@ object GuideConversion {
             }
         }
 
-        val relations = conservativeRelations(projectId, events, draft.events, newId, timestamp)
+        val relations = conservativeRelations(projectId, events, draft.events, newId, timestamp) +
+            LaboratoryProjectConversion.historyRelations(
+                projectId = projectId,
+                events = events,
+                drafts = draft.events,
+                newId = newId,
+                now = timestamp
+            )
+        val characterRelationships = LaboratoryProjectConversion.characterRelationships(
+            projectId = projectId,
+            session = prepared,
+            draftToProject = draftToProject,
+            newId = newId
+        )
 
         return GuideProjectBlueprint(
             project = project,
@@ -240,7 +269,8 @@ object GuideConversion {
             scenarios = scenarios,
             events = events,
             notes = notes,
-            relations = relations
+            relations = relations,
+            characterRelationships = characterRelationships
         )
     }
 
@@ -334,6 +364,7 @@ object GuideConversion {
         }
         climaxDraft(session)?.let { events += it }
         endingDraft(session)?.let { events += it }
+        events += LaboratoryProjectConversion.historyDrafts(session)
         return events.mapIndexed { index, draft -> draft.copy(temporalOrder = index) }
     }
 
@@ -404,13 +435,16 @@ object GuideConversion {
         )
     }
 
-    private fun eventDraft(
+    internal fun eventDraft(
         id: String,
         title: String,
         summary: String,
         development: String,
         slot: GuidePlotSlot,
-        choiceId: String
+        choiceId: String,
+        laboratory: Boolean = false,
+        ledgerCharacterIds: List<String> = emptyList(),
+        actIndex: Int? = null
     ): GuideEventDraft {
         val type = inferType(slot, title, summary, choiceId)
         return GuideEventDraft(
@@ -422,7 +456,9 @@ object GuideConversion {
             suggestedCategory = type.suggestedCategory,
             typeIds = listOf(type.id),
             markerIds = markersFor(slot, type, title, summary),
-            actIndex = actIndexFor(slot)
+            actIndex = actIndex ?: actIndexFor(slot),
+            laboratory = laboratory,
+            ledgerCharacterIds = ledgerCharacterIds
         )
     }
 
@@ -523,7 +559,7 @@ object GuideConversion {
     ): List<EventRelation> {
         if (events.size != drafts.size) return emptyList()
         fun idOf(slot: GuidePlotSlot): String? {
-            val index = drafts.indexOfLast { it.slot == slot }
+            val index = drafts.indexOfLast { it.slot == slot && !it.laboratory }
             return events.getOrNull(index)?.id
         }
         val pairs = listOf(

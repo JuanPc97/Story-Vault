@@ -57,7 +57,9 @@ import com.shadow.storyvault.domain.guide.GuidePlotBeat
 import com.shadow.storyvault.domain.guide.GuidePlotSlot
 import com.shadow.storyvault.domain.guide.GuideSession
 import com.shadow.storyvault.domain.guide.GuideStage
+import com.shadow.storyvault.domain.guide.LaboratoryExperience
 import com.shadow.storyvault.domain.guide.LaboratoryFlow
+import com.shadow.storyvault.domain.guide.LaboratoryMode
 import com.shadow.storyvault.domain.guide.LaboratoryStep
 import com.shadow.storyvault.domain.guide.LaboratoryStepKind
 import com.shadow.storyvault.domain.guide.ScriptGuide
@@ -203,6 +205,21 @@ class ScriptGuideViewModel(application: Application) : AndroidViewModel(applicat
     fun goToCharacters() =
         commit { ScriptGuide.goToStep(it, LaboratoryFlow.STEP_CHARACTERS) }
 
+    fun goToConstruction() =
+        commit { ScriptGuide.goToStep(it, LaboratoryFlow.STEP_CONSTRUCTION) }
+
+    fun goToReview() =
+        commit { ScriptGuide.goToStep(it, LaboratoryFlow.STEP_REVIEW) }
+
+    fun goToFoundation() =
+        commit { ScriptGuide.goToStep(it, GuideIds.IDEA_TITLE) }
+
+    fun editHistoryFrom(index: Int) =
+        commit { LaboratoryExperience.rewindTo(it, index) }
+
+    fun addSeatCharacter(choiceId: String, relation: String, want: String) =
+        commit { LaboratoryExperience.applySeatCharacter(it, choiceId, relation, want) }
+
     private fun commit(transform: (GuideSession) -> GuideSession) {
         ui.update { Laboratory.revalidate(transform(it)) }
     }
@@ -276,7 +293,10 @@ fun ScriptGuideScreen(
                     else viewModel.goBack()
                 },
                 onContinue = viewModel::goNext,
-                onCreate = { confirmCreate = true }
+                onCreate = { confirmCreate = true },
+                onUndo = viewModel::undoNarrative,
+                onReview = viewModel::goToReview,
+                onBuild = viewModel::goToConstruction
             )
         }
     ) { padding ->
@@ -288,15 +308,24 @@ fun ScriptGuideScreen(
                 .padding(horizontal = AppDimens.spaceMd, vertical = AppDimens.spaceSm),
             verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)
         ) {
-            LaboratoryStepHeader(session, step)
-            GuideThemeReminder(session)
-            when {
-                step.kind == LaboratoryStepKind.STAGE && step.stage == GuideStage.CHARACTERS ->
-                    CharactersStage(session, viewModel)
-                step.kind == LaboratoryStepKind.STAGE && step.stage == GuideStage.PLOT ->
-                    PlotStage(session, viewModel)
-                step.kind == LaboratoryStepKind.STAGE && step.stage == GuideStage.SUMMARY ->
-                    SummaryStage(
+            when (LaboratoryExperience.modeOf(session)) {
+                LaboratoryMode.FOUNDATION -> {
+                    GuideThemeReminder(session)
+                    if (step.id == LaboratoryFlow.STEP_READY) {
+                        LaboratoryModeProgress(session)
+                        FoundationReady(session, viewModel)
+                    } else {
+                        LaboratoryStepHeader(session, step)
+                        LaboratoryFieldStep(session, step, viewModel)
+                    }
+                }
+                LaboratoryMode.CONSTRUCTION -> {
+                    LaboratoryModeProgress(session)
+                    LaboratoryConstructionSection(session, viewModel)
+                }
+                LaboratoryMode.REVIEW -> {
+                    LaboratoryModeProgress(session)
+                    LaboratoryReviewSection(
                         session = session,
                         viewModel = viewModel,
                         converting = converting,
@@ -304,13 +333,8 @@ fun ScriptGuideScreen(
                         canCreate = canCreate,
                         onCreate = { confirmCreate = true }
                     )
-                else -> LaboratoryFieldStep(session, step, viewModel)
+                }
             }
-            StorySnapshotCard(
-                session = session,
-                onToggle = viewModel::toggleSnapshot
-            )
-            LaboratorySpineSection(session, viewModel)
             Spacer(Modifier.height(AppDimens.spaceSm))
         }
     }
@@ -318,6 +342,7 @@ fun ScriptGuideScreen(
     if (confirmCreate) {
         CreateProjectConfirmDialog(
             converting = converting,
+            incomplete = !LaboratoryExperience.storyOutline(session).isStructurallyComplete,
             onConfirm = {
                 confirmCreate = false
                 viewModel.convertToProject(onProjectCreated)
@@ -354,7 +379,7 @@ private fun GuideIntroScreen(
         ) {
             Text("Laboratorio", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Una decisión cada vez. Elige, combina y construye una historia paso a paso.",
+                "Construye una historia decisión a decisión. Primero una base breve; después, posibilidades que cambian lo que puede ocurrir.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -381,8 +406,49 @@ private fun LaboratoryFieldStep(
         field = field,
         viewModel = viewModel,
         question = "",
-        helper = ""
+        helper = "",
+        compactChoices = true,
+        hideExtraText = true
     )
+}
+
+@Composable
+private fun FoundationReady(
+    session: GuideSession,
+    viewModel: ScriptGuideViewModel
+) {
+    val summary = LaboratoryExperience.foundationSummary(session)
+    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)) {
+        Text("Tu historia ya tiene una base.", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "A partir de aquí construirás acontecimiento a acontecimiento.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (summary.isEmpty()) {
+            Text(
+                "Puedes empezar a construir con lo que hay. Nada de esto está cerrado.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else {
+            summary.forEach { line ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        line.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(line.value, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+        Button(
+            onClick = viewModel::goToConstruction,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Comenzar a construir")
+        }
+    }
 }
 
 @Composable
@@ -391,22 +457,19 @@ private fun GuideFieldBlock(
     field: GuideFieldDef,
     viewModel: ScriptGuideViewModel,
     question: String = field.label,
-    helper: String = field.helper
+    helper: String = field.helper,
+    compactChoices: Boolean = false,
+    hideExtraText: Boolean = false
 ) {
     val answer = ScriptGuide.answerOf(session, field.id)
     Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)) {
         if (question.isNotBlank()) {
             Text(question, style = MaterialTheme.typography.titleMedium)
         }
-        field.selectionModeHint?.let { hint ->
-            Text(
-                hint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
         GuideFieldHelper(helper)
-        GuideHelperQuestions(field.helperQuestions)
+        if (!compactChoices) {
+            GuideHelperQuestions(field.helperQuestions)
+        }
         when (field.type) {
             GuideFieldType.FREE_TEXT -> {
                 val shown = answer.text
@@ -418,7 +481,7 @@ private fun GuideFieldBlock(
                     onValueChange = { viewModel.setText(field.id, it) },
                     label = field.label,
                     hint = hint,
-                    minLines = field.minLines
+                    minLines = if (compactChoices) 1 else field.minLines
                 )
             }
             GuideFieldType.SINGLE_SELECT,
@@ -428,11 +491,13 @@ private fun GuideFieldBlock(
                     session = session,
                     field = field,
                     answer = answer,
+                    compact = compactChoices,
                     onSelect = { viewModel.select(field.id, it) },
                     onCustomText = { viewModel.setCustomText(field.id, it) },
                     onCustomDescription = { viewModel.setCustomDescription(field.id, it) }
                 )
-                if (field.type == GuideFieldType.SELECT_PLUS_TEXT &&
+                if (!hideExtraText &&
+                    field.type == GuideFieldType.SELECT_PLUS_TEXT &&
                     (answer.selectedIds.isNotEmpty() || answer.usesCustom)
                 ) {
                     GuideTextField(
@@ -453,6 +518,7 @@ private fun ChoiceBank(
     session: GuideSession,
     field: GuideFieldDef,
     answer: GuideAnswer,
+    compact: Boolean = false,
     onSelect: (String) -> Unit,
     onCustomText: (String) -> Unit,
     onCustomDescription: (String) -> Unit = {}
@@ -460,6 +526,7 @@ private fun ChoiceBank(
     val bankId = field.bankId
     val choices = bankId?.let { GuideContent.bank(it) }.orEmpty()
     var query by rememberSaveable(field.id) { mutableStateOf("") }
+    var expanded by rememberSaveable(field.id) { mutableStateOf(false) }
     val context = remember(session) { NarrativeContext.from(session) }
     val ranked = remember(context, bankId, field.id, choices) {
         if (bankId == null) emptyList()
@@ -468,22 +535,26 @@ private fun ChoiceBank(
     val sections = remember(ranked, context) {
         GuideChoicePresentation.sections(ranked, context)
     }
-    val searching = query.isNotBlank()
-    val visible = if (searching) choices.filter { GuideContent.matches(it, query) } else choices
-    val showSearch = choices.size >= field.searchFrom
     val catalogSelected = if (field.type == GuideFieldType.MULTI_SELECT) {
         answer.selectedIds
     } else {
         answer.selectedIds.filter { !answer.usesCustom }
     }
-    val customItem = if (field.customAllowed) {
-        LaboratoryMosaicItem.Custom(
-            title = field.customTitle.ifBlank { "Personalizada" },
-            description = "Crea tu propia opción"
-        )
+    val searching = query.isNotBlank()
+    val visibleIds = LaboratoryExperience.visibleChoiceIds(
+        choices = choices,
+        ranked = ranked,
+        sections = sections,
+        selectedIds = catalogSelected,
+        expanded = expanded || searching
+    )
+    val visibleChoices = if (searching) {
+        choices.filter { GuideContent.matches(it, query) }
     } else {
-        null
+        visibleIds.mapNotNull { id -> choices.find { it.id == id } }
     }
+    val hidden = LaboratoryExperience.hiddenChoiceCount(choices, visibleIds)
+    val showSearch = (expanded || searching) && choices.size >= field.searchFrom
     Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)) {
         if (showSearch) {
             LaboratorySearchField(
@@ -492,53 +563,73 @@ private fun ChoiceBank(
                 hint = field.searchHint.ifBlank { "Buscar…" }
             )
         }
-        if (searching && visible.isEmpty()) {
+        if (searching && visibleChoices.isEmpty()) {
             Text(
                 "Ninguna opción coincide. Puedes escribir la tuya.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        if (searching) {
+        if (compact) {
+            visibleChoices.forEach { choice ->
+                GuideChoiceCard(
+                    choice = choice,
+                    selected = choice.id in catalogSelected,
+                    onClick = { onSelect(choice.id) },
+                    reason = ranked.find { it.choice.id == choice.id }
+                        ?.let { GuideChoicePresentation.reasonLine(it.reasons) }
+                )
+            }
+        } else if (searching || !sections.showRecommendations) {
             CatalogMosaic(
-                choices = visible,
+                choices = visibleChoices,
                 selectedIds = catalogSelected,
                 customSelected = answer.usesCustom,
-                customItem = customItem,
-                onSelect = onSelect
-            )
-        } else if (sections.showRecommendations) {
-            RankedChoiceSections(
-                ranked = ranked,
-                sections = sections,
-                selectedIds = catalogSelected,
-                customSelected = answer.usesCustom,
-                customItem = customItem,
+                customItem = null,
                 onSelect = onSelect
             )
         } else {
-            CatalogMosaic(
-                choices = visible,
+            RankedChoiceSections(
+                ranked = ranked.filter { it.choice.id in visibleIds },
+                sections = sections,
                 selectedIds = catalogSelected,
                 customSelected = answer.usesCustom,
-                customItem = customItem,
+                customItem = null,
                 onSelect = onSelect
             )
+        }
+        if (!searching && hidden > 0) {
+            OutlinedButton(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Ver más opciones")
+            }
+        }
+        if (field.customAllowed && !answer.usesCustom) {
+            OutlinedButton(
+                onClick = { onSelect(GuideIds.CUSTOM) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Crear la mía")
+            }
         }
         if (field.customAllowed && answer.usesCustom) {
             GuideCustomField(
                 value = answer.customText,
                 onValueChange = onCustomText,
-                label = "Mi propia opción",
+                label = "Escribe tu propia posibilidad",
                 hint = field.customHint
             )
-            GuideCustomField(
-                value = answer.customDescription,
-                onValueChange = onCustomDescription,
-                label = "Nota (opcional)",
-                hint = field.customDescriptionHint,
-                minLines = 2
-            )
+            if (!compact) {
+                GuideCustomField(
+                    value = answer.customDescription,
+                    onValueChange = onCustomDescription,
+                    label = "Nota (opcional)",
+                    hint = field.customDescriptionHint,
+                    minLines = 2
+                )
+            }
         }
     }
 }
@@ -969,6 +1060,7 @@ private fun SummaryStage(
 @Composable
 private fun CreateProjectConfirmDialog(
     converting: Boolean,
+    incomplete: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -976,7 +1068,15 @@ private fun CreateProjectConfirmDialog(
         onDismissRequest = onDismiss,
         title = { Text("Crear proyecto") },
         text = {
-            Text("Se creará un nuevo proyecto de StoryVault con la información que has construido.\n\nPodrás modificarlo todo después.")
+            Text(
+                buildString {
+                    append("Se creará un nuevo proyecto de StoryVault con la historia que has construido.")
+                    append("\n\nPodrás modificarlo todo después.")
+                    if (incomplete) {
+                        append("\n\nTu historia todavía tiene partes estructurales sin desarrollar. Eso no impide crear el proyecto.")
+                    }
+                }
+            )
         },
         confirmButton = {
             TextButton(onClick = onConfirm, enabled = !converting) {

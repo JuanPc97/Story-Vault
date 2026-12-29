@@ -1,37 +1,37 @@
 package com.shadow.storyvault.ui.search
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.automirrored.outlined.Notes
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.shadow.storyvault.domain.Markup
 import com.shadow.storyvault.domain.ProjectSearchResults
-import com.shadow.storyvault.ui.components.SectionLabel
+import com.shadow.storyvault.domain.TextMatch
+import com.shadow.storyvault.ui.components.EmptyState
+import com.shadow.storyvault.ui.components.EventBadge
+import com.shadow.storyvault.ui.components.PersonAvatar
+import com.shadow.storyvault.ui.components.SearchField
+import com.shadow.storyvault.ui.components.SectionHeader
+import com.shadow.storyvault.ui.components.VaultRow
+import com.shadow.storyvault.ui.components.VaultTopBar
+import com.shadow.storyvault.ui.overview.RowIcon
 import com.shadow.storyvault.ui.theme.AppDimens
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     query: String,
@@ -40,88 +40,54 @@ fun SearchScreen(
     onBack: () -> Unit,
     onOpenEvent: (String) -> Unit,
     onOpenCharacter: (String) -> Unit,
-    onOpenScenario: (String) -> Unit
+    onOpenScenario: (String) -> Unit,
+    onOpenNote: (String) -> Unit
 ) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Buscar") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
-                    }
-                }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val needle = query.trim()
+    Scaffold(topBar = { VaultTopBar("Buscar", onBack) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            SearchField(
+                query, onQueryChange, "Palabra, nombre o frase",
+                Modifier.padding(horizontal = AppDimens.spaceMd).focusRequester(focus)
             )
-        }
-    ) { padding ->
-        LazyColumn(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = AppDimens.spaceMd),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-        ) {
-            item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focus)
-                        .padding(vertical = AppDimens.spaceSm),
-                    label = { Text("Buscar en proyecto…") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    singleLine = true
-                )
-            }
             when {
-                query.isBlank() -> item {
-                    Text(
-                        "Título, resumen, desarrollo, personaje o escenario.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                results.isEmpty -> item {
-                    Text(
-                        "Sin coincidencias.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                else -> {
-                    if (results.events.isNotEmpty()) {
-                        item { SectionLabel("Eventos") }
-                        items(results.events, key = { it.id }) { event ->
-                            SearchHit(
-                                title = event.title.ifBlank { "Sin título" },
-                                subtitle = event.summary.trim().ifBlank { null },
-                                onClick = { onOpenEvent(event.id) }
-                            )
-                        }
+                needle.isEmpty() -> EmptyState(
+                    "Busca en toda la historia",
+                    "En los textos de los acontecimientos, las fichas, los lugares y las notas.", modifier = Modifier.weight(1f)
+                )
+                results.isEmpty && results.query != needle -> Unit
+                results.isEmpty -> EmptyState(
+                    "Sin rastro de «$needle»", "Prueba con menos letras; no importan los acentos.", modifier = Modifier.weight(1f)
+                )
+                else -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 32.dp)) {
+                    section("Acontecimientos", results.events, { it.id }) { e ->
+                        VaultRow(
+                            e.title.ifBlank { "Sin título" }, authored = true,
+                            subtitle = excerpt(needle, e.summary, Markup.toAnnotatedString(e.developmentText).text),
+                            leading = { EventBadge(e, size = 34.dp) }, onClick = { onOpenEvent(e.id) }
+                        )
                     }
-                    if (results.characters.isNotEmpty()) {
-                        item { SectionLabel("Personajes") }
-                        items(results.characters, key = { it.id }) { character ->
-                            SearchHit(
-                                title = character.name.ifBlank { "Sin nombre" },
-                                subtitle = character.role,
-                                onClick = { onOpenCharacter(character.id) }
-                            )
-                        }
+                    section("Personajes", results.characters, { it.id }) { c ->
+                        VaultRow(
+                            c.name.ifBlank { "Sin nombre" }, authored = true,
+                            subtitle = excerpt(needle, c.role.orEmpty(), c.description, c.backstory, c.notes),
+                            leading = { PersonAvatar(c.id, c.name, c.imagePath, size = 34.dp) }, onClick = { onOpenCharacter(c.id) }
+                        )
                     }
-                    if (results.scenarios.isNotEmpty()) {
-                        item { SectionLabel("Escenarios") }
-                        items(results.scenarios, key = { it.id }) { scenario ->
-                            SearchHit(
-                                title = scenario.name.ifBlank { "Sin nombre" },
-                                subtitle = scenario.description.trim().ifBlank { null },
-                                onClick = { onOpenScenario(scenario.id) }
-                            )
-                        }
+                    section("Lugares", results.scenarios, { it.id }) { p ->
+                        VaultRow(
+                            p.name.ifBlank { "Sin nombre" }, authored = true, subtitle = excerpt(needle, p.description),
+                            leading = { RowIcon(Icons.Outlined.Place) }, onClick = { onOpenScenario(p.id) }
+                        )
+                    }
+                    section("Notas", results.notes, { it.id }) { n ->
+                        VaultRow(
+                            n.title?.ifBlank { null } ?: n.text.lineSequence().first().ifBlank { "Nota" }, authored = true,
+                            subtitle = excerpt(needle, n.text), leading = { RowIcon(Icons.AutoMirrored.Outlined.Notes) },
+                            onClick = { onOpenNote(n.id) }
+                        )
                     }
                 }
             }
@@ -129,28 +95,24 @@ fun SearchScreen(
     }
 }
 
-@Composable
-private fun SearchHit(
-    title: String,
-    subtitle: String?,
-    onClick: () -> Unit
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = AppDimens.spaceXs)
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+private fun <T> LazyListScope.section(title: String, list: List<T>, id: (T) -> String, row: @Composable (T) -> Unit) {
+    if (list.isEmpty()) return
+    item(key = title) { SectionHeader(title, Modifier.padding(start = AppDimens.spaceMd, end = AppDimens.spaceMd, top = 12.dp), count = list.size) }
+    items(list, key = { title + id(it) }) { row(it) }
+}
+
+/** El trozo donde está lo buscado; si no está en el cuerpo, el principio. */
+internal fun excerpt(needle: String, vararg texts: String): String {
+    val target = TextMatch.fold(needle)
+    texts.forEach { raw ->
+        val text = raw.replace('\n', ' ').trim()
+        val folded = TextMatch.fold(text)
+        // Quitar acentos podría cambiar la longitud; en ese caso la posición no sirve.
+        val at = if (folded.length == text.length) folded.indexOf(target) else -1
+        if (at >= 0) {
+            val from = if (at < 36) 0 else text.indexOf(' ', at - 30).let { if (it < 0 || it > at) at else it + 1 }
+            return (if (from > 0) "…" else "") + text.substring(from)
         }
-        HorizontalDivider(modifier = Modifier.padding(top = AppDimens.spaceXs))
     }
+    return texts.firstOrNull { it.isNotBlank() }?.replace('\n', ' ')?.trim().orEmpty()
 }

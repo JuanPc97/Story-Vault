@@ -1,10 +1,9 @@
 package com.shadow.storyvault.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.shadow.storyvault.data.local.entity.ActEntity
 import com.shadow.storyvault.data.local.entity.CharacterEntity
 import com.shadow.storyvault.data.local.entity.CharacterRelationshipEntity
@@ -14,6 +13,10 @@ import com.shadow.storyvault.data.local.entity.EventEntity
 import com.shadow.storyvault.data.local.entity.EventStoryLineCrossRef
 import com.shadow.storyvault.data.local.entity.NoteEntity
 import com.shadow.storyvault.data.local.entity.ProjectEntity
+import com.shadow.storyvault.data.local.entity.ProjectSummaryRow
+import com.shadow.storyvault.data.local.entity.RelationshipStageEntity
+import com.shadow.storyvault.data.local.entity.SecretEntity
+import com.shadow.storyvault.data.local.entity.SecretEventEntity
 import com.shadow.storyvault.data.local.entity.ScenarioEntity
 import com.shadow.storyvault.data.local.entity.ScriptConfigEntity
 import com.shadow.storyvault.data.local.entity.StoryLineEntity
@@ -22,6 +25,11 @@ import com.shadow.storyvault.data.local.entity.IdeaEntity
 import com.shadow.storyvault.data.local.entity.IdeaSectionEntity
 import kotlinx.coroutines.flow.Flow
 
+/*
+ * Todas las escrituras usan @Upsert y nunca REPLACE. En SQLite, REPLACE borra la fila y la vuelve
+ * a insertar: con claves foráneas ON DELETE CASCADE eso arrastra los cruces que cuelgan de ella
+ * (editar un personaje lo quitaba de todos sus acontecimientos).
+ */
 @Dao
 interface ProjectDao {
     @Query("SELECT * FROM projects ORDER BY updatedAt DESC")
@@ -33,7 +41,7 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE id = :id")
     suspend fun getById(id: String): ProjectEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: ProjectEntity)
 
     @Query("DELETE FROM projects WHERE id = :id")
@@ -44,6 +52,23 @@ interface ProjectDao {
 
     @Query("UPDATE projects SET imagePath = :imagePath, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateImage(id: String, imagePath: String?, updatedAt: Long)
+
+    @Query("UPDATE projects SET synopsis = :synopsis, status = :status, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateDetails(id: String, synopsis: String, status: String, updatedAt: Long)
+
+    @Query(
+        """
+        SELECT p.id AS projectId,
+            (SELECT COUNT(*) FROM events e WHERE e.projectId = p.id) AS events,
+            (SELECT COUNT(*) FROM events e WHERE e.projectId = p.id AND e.developmentText != '') AS written,
+            (SELECT COUNT(*) FROM characters c WHERE c.projectId = p.id) AS characters,
+            (SELECT COUNT(*) FROM scenarios s WHERE s.projectId = p.id) AS scenarios,
+            (SELECT COUNT(*) FROM notes n WHERE n.projectId = p.id) AS notes,
+            (SELECT e.title FROM events e WHERE e.projectId = p.id ORDER BY e.updatedAt DESC, e.temporalOrder DESC LIMIT 1) AS lastEvent
+        FROM projects p
+        """
+    )
+    fun observeSummaries(): Flow<List<ProjectSummaryRow>>
 
     @Query("UPDATE projects SET updatedAt = :updatedAt WHERE id = :id")
     suspend fun touch(id: String, updatedAt: Long)
@@ -57,10 +82,10 @@ interface ActDao {
     @Query("SELECT * FROM acts WHERE projectId = :projectId ORDER BY `order` ASC")
     suspend fun getAll(projectId: String): List<ActEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: ActEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<ActEntity>)
 
     @Update
@@ -81,10 +106,10 @@ interface StoryLineDao {
     @Query("SELECT * FROM story_lines WHERE projectId = :projectId ORDER BY `order` ASC")
     suspend fun getAll(projectId: String): List<StoryLineEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: StoryLineEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<StoryLineEntity>)
 
     @Query("DELETE FROM story_lines WHERE id = :id")
@@ -108,10 +133,10 @@ interface CharacterDao {
     @Query("SELECT * FROM characters WHERE id = :id")
     suspend fun getById(id: String): CharacterEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: CharacterEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<CharacterEntity>)
 
     @Query("DELETE FROM characters WHERE id = :id")
@@ -135,10 +160,10 @@ interface EventDao {
     @Query("SELECT COALESCE(MAX(temporalOrder), -1) FROM events WHERE projectId = :projectId")
     suspend fun maxTemporalOrder(projectId: String): Int
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: EventEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<EventEntity>)
 
     @Query("DELETE FROM events WHERE id = :id")
@@ -147,11 +172,15 @@ interface EventDao {
     @Query("DELETE FROM events WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<String>)
 
-    @Query("UPDATE events SET canvasX = :x, canvasY = :y, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun updateCanvasPosition(id: String, x: Float, y: Float, updatedAt: Long)
+    @Query("UPDATE events SET canvasX = :x, canvasY = :y WHERE id = :id")
+    suspend fun updateCanvasPosition(id: String, x: Float, y: Float)
 
-    @Query("UPDATE events SET temporalOrder = :order, updatedAt = :updatedAt WHERE id = :id")
-    suspend fun updateTemporalOrder(id: String, order: Int, updatedAt: Long)
+    @Query("UPDATE events SET actId = :actId, updatedAt = :updatedAt WHERE id = :id AND projectId = :projectId")
+    suspend fun updateAct(id: String, projectId: String, actId: String, updatedAt: Long)
+
+    /** Reordenar no es editar: no toca `updatedAt`, que alimenta «lo último en lo que trabajaste». */
+    @Query("UPDATE events SET temporalOrder = :order WHERE id = :id AND temporalOrder != :order")
+    suspend fun updateTemporalOrder(id: String, order: Int)
 
     @Query("UPDATE events SET scenarioId = NULL, updatedAt = :updatedAt WHERE scenarioId = :scenarioId")
     suspend fun clearScenario(scenarioId: String, updatedAt: Long)
@@ -189,10 +218,10 @@ interface EventStoryLineDao {
     @Query("SELECT eventId FROM event_story_lines WHERE storyLineId = :storyLineId")
     suspend fun eventIdsForStoryLine(storyLineId: String): List<String>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(ref: EventStoryLineCrossRef)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(refs: List<EventStoryLineCrossRef>)
 
     @Query("DELETE FROM event_story_lines WHERE eventId = :eventId")
@@ -231,10 +260,10 @@ interface EventCharacterDao {
     @Query("SELECT eventId FROM event_characters WHERE characterId = :characterId")
     fun observeEventIdsForCharacter(characterId: String): Flow<List<String>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(ref: EventCharacterCrossRef)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(refs: List<EventCharacterCrossRef>)
 
     @Query("DELETE FROM event_characters WHERE eventId = :eventId")
@@ -255,10 +284,10 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun getById(id: String): NoteEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: NoteEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<NoteEntity>)
 
     @Query("DELETE FROM notes WHERE id = :id")
@@ -284,10 +313,10 @@ interface ConnectionDao {
     )
     suspend fun getForEvent(eventId: String): List<ConnectionEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: ConnectionEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<ConnectionEntity>)
 
     @Query("DELETE FROM connections WHERE id = :id")
@@ -310,10 +339,10 @@ interface CharacterRelationshipDao {
     )
     fun observeForCharacter(characterId: String): Flow<List<CharacterRelationshipEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: CharacterRelationshipEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<CharacterRelationshipEntity>)
 
     @Query("DELETE FROM character_relationships WHERE id = :id")
@@ -337,10 +366,10 @@ interface ScenarioDao {
     @Query("SELECT * FROM scenarios WHERE id = :id")
     suspend fun getById(id: String): ScenarioEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: ScenarioEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<ScenarioEntity>)
 
     @Query("DELETE FROM scenarios WHERE id = :id")
@@ -380,10 +409,10 @@ interface EventRelationDao {
     )
     suspend fun findPair(sourceEventId: String, targetEventId: String): EventRelationEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: EventRelationEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<EventRelationEntity>)
 
     @Query("DELETE FROM event_relations WHERE id = :id")
@@ -394,6 +423,61 @@ interface EventRelationDao {
 }
 
 @Dao
+interface RelationshipStageDao {
+    @Query(
+        """
+        SELECT s.* FROM relationship_stages s
+        INNER JOIN character_relationships r ON r.id = s.relationshipId
+        WHERE r.projectId = :projectId
+        ORDER BY s.relationshipId, s.sortOrder
+        """
+    )
+    fun observe(projectId: String): Flow<List<RelationshipStageEntity>>
+
+    @Query("SELECT * FROM relationship_stages WHERE relationshipId = :relationshipId ORDER BY sortOrder")
+    suspend fun getFor(relationshipId: String): List<RelationshipStageEntity>
+
+    @Query("SELECT * FROM relationship_stages WHERE eventId IN (:eventIds)")
+    suspend fun getForEvents(eventIds: List<String>): List<RelationshipStageEntity>
+
+    @Upsert
+    suspend fun upsertAll(entities: List<RelationshipStageEntity>)
+
+    @Query("DELETE FROM relationship_stages WHERE relationshipId = :relationshipId")
+    suspend fun deleteFor(relationshipId: String)
+}
+
+@Dao
+interface SecretDao {
+    @Query("SELECT * FROM secrets WHERE projectId = :projectId ORDER BY createdAt ASC, id ASC")
+    fun observe(projectId: String): Flow<List<SecretEntity>>
+
+    @Query(
+        """
+        SELECT se.* FROM secret_events se
+        INNER JOIN secrets s ON s.id = se.secretId
+        WHERE s.projectId = :projectId
+        """
+    )
+    fun observeLinks(projectId: String): Flow<List<SecretEventEntity>>
+
+    @Query("SELECT * FROM secret_events WHERE eventId IN (:eventIds)")
+    suspend fun linksForEvents(eventIds: List<String>): List<SecretEventEntity>
+
+    @Upsert
+    suspend fun upsert(entity: SecretEntity)
+
+    @Upsert
+    suspend fun upsertLinks(entities: List<SecretEventEntity>)
+
+    @Query("DELETE FROM secret_events WHERE secretId = :secretId")
+    suspend fun deleteLinks(secretId: String)
+
+    @Query("DELETE FROM secrets WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
 interface ScriptConfigDao {
     @Query("SELECT * FROM script_configs WHERE projectId = :projectId")
     fun observe(projectId: String): Flow<ScriptConfigEntity?>
@@ -401,7 +485,7 @@ interface ScriptConfigDao {
     @Query("SELECT * FROM script_configs WHERE projectId = :projectId")
     suspend fun get(projectId: String): ScriptConfigEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: ScriptConfigEntity)
 }
 
@@ -419,10 +503,10 @@ interface IdeaDao {
     @Query("SELECT * FROM ideas ORDER BY updatedAt DESC")
     suspend fun getAll(): List<IdeaEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: IdeaEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<IdeaEntity>)
 
     @Query("DELETE FROM ideas WHERE id = :id")
@@ -446,10 +530,10 @@ interface IdeaSectionDao {
     @Query("SELECT * FROM idea_sections ORDER BY ideaId ASC, sortOrder ASC")
     suspend fun getAll(): List<IdeaSectionEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: IdeaSectionEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(entities: List<IdeaSectionEntity>)
 
     @Query("DELETE FROM idea_sections WHERE id = :id")

@@ -1,12 +1,31 @@
 package com.shadow.storyvault.ui.workspace
 
+import com.shadow.storyvault.ui.components.BarLabel
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
+import com.shadow.storyvault.ui.projects.ProjectDetailsSheet
+import com.shadow.storyvault.ui.theme.StoryType
+import com.shadow.storyvault.ui.overview.OverviewScreen
+import com.shadow.storyvault.ui.components.VaultSheet
+import com.shadow.storyvault.ui.components.VaultField
+import com.shadow.storyvault.ui.components.Segmented
+import com.shadow.storyvault.domain.StoryProgress
+import com.shadow.storyvault.domain.ProjectStatus
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +60,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +86,9 @@ import com.shadow.storyvault.ui.components.SelectableChip
 import com.shadow.storyvault.ui.theme.AppDimens
 import com.shadow.storyvault.ui.timeline.TimelineScreen
 
-enum class WorkspaceTab { Canvas, Timeline, Characters, Notes, Script }
+enum class WorkspaceTab { Overview, Canvas, Timeline, Characters, Notes }
+
+enum class TextSection(val label: String) { Notes("Notas"), Script("Guion") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +96,6 @@ fun WorkspaceScreen(
     viewModel: WorkspaceViewModel,
     welcomeMessage: String? = null,
     onBack: () -> Unit,
-    onCreateEvent: (Float, Float) -> Unit,
     onOpenEvent: (String) -> Unit,
     onOpenCharacter: (String) -> Unit,
     onCreateCharacter: () -> Unit,
@@ -83,7 +104,9 @@ fun WorkspaceScreen(
     onOpenNote: (String) -> Unit,
     onCreateNote: () -> Unit,
     onCreateNoteAt: (Float, Float) -> Unit,
-    onSearch: () -> Unit
+    onSearch: () -> Unit,
+    onOpenReview: () -> Unit,
+    onOpenSecrets: () -> Unit
 ) {
     val project by viewModel.project.collectAsStateWithLifecycle()
     val events by viewModel.events.collectAsStateWithLifecycle()
@@ -103,21 +126,27 @@ fun WorkspaceScreen(
     val selectionMode by viewModel.selectionMode.collectAsStateWithLifecycle()
     val selectedEventIds by viewModel.selectedEventIds.collectAsStateWithLifecycle()
 
+    val relationships by viewModel.relationships.collectAsStateWithLifecycle()
+    val stages by viewModel.stages.collectAsStateWithLifecycle()
+    val textSection by viewModel.textSection.collectAsStateWithLifecycle()
+    val timeView by viewModel.timeView.collectAsStateWithLifecycle()
+    val secrets by viewModel.secrets.collectAsStateWithLifecycle()
+    val review by viewModel.review.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
+    var quickEvent by remember { mutableStateOf<QuickRequest?>(null) }
+    var editDetails by remember { mutableStateOf(false) }
+
     var menu by remember { mutableStateOf(false) }
     var showActs by remember { mutableStateOf(false) }
     var showLines by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
-    var canvasScale by remember { mutableFloatStateOf(1f) }
-    var canvasPan by remember { mutableStateOf(Offset(48f, 72f)) }
-    val timelineHScroll = rememberScrollState()
-    val timelineVScroll = rememberScrollState()
-    val notesListState = rememberLazyListState()
+    val notesGridState = rememberLazyStaggeredGridState()
     val charactersGridState = rememberLazyGridState()
     val scenariosGridState = rememberLazyGridState()
 
     BackHandler(enabled = selectionMode) { viewModel.exitSelection() }
 
+    val rail = LocalConfiguration.current.screenWidthDp >= 600
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(welcomeMessage) {
         if (!welcomeMessage.isNullOrBlank()) {
@@ -138,35 +167,26 @@ fun WorkspaceScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(project?.name ?: "Proyecto") },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                title = { Text(project?.name ?: "Historia", style = StoryType.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Proyectos")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver a tus historias")
                     }
                 },
                 actions = {
+                    if (canUndo) IconButton(onClick = { viewModel.undo() }) { Icon(Icons.Outlined.Undo, "Deshacer") }
+                    if (canRedo) IconButton(onClick = { viewModel.redo() }) { Icon(Icons.Outlined.Redo, "Rehacer") }
                     IconButton(onClick = onSearch) {
-                        Icon(Icons.Outlined.Search, "Buscar en proyecto")
+                        Icon(Icons.Outlined.Search, "Buscar en la historia")
                     }
                     IconButton(onClick = { menu = true }) {
                         Icon(Icons.Outlined.MoreVert, "Más")
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Deshacer") },
-                            onClick = { menu = false; viewModel.undo() },
-                            enabled = canUndo,
-                            leadingIcon = { Icon(Icons.Outlined.Undo, null) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Rehacer") },
-                            onClick = { menu = false; viewModel.redo() },
-                            enabled = canRedo,
-                            leadingIcon = { Icon(Icons.Outlined.Redo, null) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Renombrar proyecto") },
-                            onClick = { menu = false; renaming = true },
+                            text = { Text("Portada y datos") },
+                            onClick = { menu = false; editDetails = true },
                             leadingIcon = { Icon(Icons.Outlined.Edit, null) }
                         )
                         DropdownMenuItem(
@@ -175,7 +195,7 @@ fun WorkspaceScreen(
                             leadingIcon = { Icon(Icons.Outlined.AutoStories, null) }
                         )
                         DropdownMenuItem(
-                            text = { Text("Líneas argumentales") },
+                            text = { Text("Tramas") },
                             onClick = { menu = false; showLines = true },
                             leadingIcon = { Icon(Icons.Outlined.AccountTree, null) }
                         )
@@ -184,42 +204,44 @@ fun WorkspaceScreen(
             )
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == WorkspaceTab.Canvas,
-                    onClick = { viewModel.setTab(WorkspaceTab.Canvas) },
-                    icon = { Icon(Icons.Outlined.GridView, null) },
-                    label = { Text("Lienzo") }
-                )
-                NavigationBarItem(
-                    selected = tab == WorkspaceTab.Timeline,
-                    onClick = { viewModel.setTab(WorkspaceTab.Timeline) },
-                    icon = { Icon(Icons.Outlined.ViewTimeline, null) },
-                    label = { Text("Tiempo") }
-                )
-                NavigationBarItem(
-                    selected = tab == WorkspaceTab.Characters,
-                    onClick = { viewModel.setTab(WorkspaceTab.Characters) },
-                    icon = { Icon(Icons.Outlined.People, null) },
-                    label = { Text("Elenco") }
-                )
-                NavigationBarItem(
-                    selected = tab == WorkspaceTab.Notes,
-                    onClick = { viewModel.setTab(WorkspaceTab.Notes) },
-                    icon = { Icon(Icons.AutoMirrored.Outlined.Notes, null) },
-                    label = { Text("Notas") }
-                )
-                NavigationBarItem(
-                    selected = tab == WorkspaceTab.Script,
-                    onClick = { viewModel.setTab(WorkspaceTab.Script) },
-                    icon = { Icon(Icons.Outlined.AutoStories, null) },
-                    label = { Text("Guion") }
-                )
+            if (!rail) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Destinations.forEach { (to, label, icon) ->
+                    NavigationBarItem(tab == to, { viewModel.setTab(to) }, { Icon(icon, null) }, label = { BarLabel(label) })
+                }
             }
         }
     ) { padding ->
-        androidx.compose.foundation.layout.Box(Modifier.padding(padding)) {
-            when (tab) {
+        Row(Modifier.padding(padding)) {
+            if (rail) NavigationRail(
+                containerColor = MaterialTheme.colorScheme.background, windowInsets = WindowInsets(0, 0, 0, 0)
+            ) {
+                Destinations.forEach { (to, label, icon) ->
+                    NavigationRailItem(tab == to, { viewModel.setTab(to) }, { Icon(icon, null) }, label = { BarLabel(label) })
+                }
+            }
+            Box(Modifier.weight(1f)) { when (tab) {
+                WorkspaceTab.Overview -> project?.let { current ->
+                    OverviewScreen(
+                        project = current,
+                        progress = progress ?: StoryProgress.of(acts, events),
+                        events = events,
+                        storyLines = storyLines,
+                        characters = characters,
+                        secrets = secrets,
+                        review = review,
+                        wide = LocalConfiguration.current.screenWidthDp >= 840,
+                        onEditDetails = { editDetails = true },
+                        onOpenEvent = onOpenEvent,
+                        onOpenCharacter = onOpenCharacter,
+                        onOpenReview = onOpenReview,
+                        onOpenSecrets = onOpenSecrets,
+                        onManageThreads = { showLines = true },
+                        onCreateEvent = { quickEvent = QuickRequest() },
+                        onCreateCharacter = onCreateCharacter,
+                        onCreateNote = onCreateNote,
+                        onShowCast = { viewModel.setTab(WorkspaceTab.Characters) }
+                    )
+                }
                 WorkspaceTab.Canvas -> CanvasScreen(
                     events = visibleEvents,
                     notes = notes,
@@ -241,7 +263,7 @@ fun WorkspaceScreen(
                     onMoveNote = viewModel::updateNotePosition,
                     onOpenEvent = onOpenEvent,
                     onOpenNote = onOpenNote,
-                    onCreateEvent = onCreateEvent,
+                    onCreateEvent = { x, y -> quickEvent = QuickRequest(position = x to y) },
                     onCreateNote = onCreateNoteAt,
                     onDeleteEvents = viewModel::deleteEvents,
                     onDuplicateEvents = { viewModel.duplicateEvents(it) },
@@ -249,87 +271,76 @@ fun WorkspaceScreen(
                     onSetAct = viewModel::setSelectedAct,
                     onConnect = viewModel::addConnection,
                     onDeleteConnection = viewModel::deleteConnection,
-                    canvasScale = canvasScale,
-                    canvasPan = canvasPan,
-                    onCanvasNavChange = { scale, pan ->
-                        canvasScale = scale
-                        canvasPan = pan
-                    }
+                    onUpdateRelation = viewModel::updateEventRelation,
+                    onDeleteRelation = viewModel::deleteEventRelation,
+                    onArrange = viewModel::arrangeCanvas,
+                    initialView = viewModel.canvasView,
+                    onViewChange = { viewModel.canvasView = it }
                 )
                 WorkspaceTab.Timeline -> TimelineScreen(
+                    view = timeView,
+                    onViewChange = viewModel::setTimeView,
                     events = visibleEvents,
                     storyLines = storyLines,
                     acts = acts,
+                    characters = characters,
+                    scenarios = scenarios,
+                    secrets = secrets,
                     onOpenEvent = onOpenEvent,
-                    onMoveOrder = { id, to ->
-                        viewModel.moveEventOrder(id, to, visibleEvents.map { it.id })
-                    },
-                    onToggleVisible = viewModel::setStoryLineVisible,
+                    onOpenCharacter = onOpenCharacter,
+                    onMoveOrder = { id, to -> viewModel.moveEventOrder(id, to, visibleEvents.map { it.id }) },
+                    onMoveToAct = viewModel::moveEventToAct,
+                    onCreateEvent = { quickEvent = QuickRequest(actId = it) },
+                    onManageThreads = { showLines = true },
                     filters = filters,
                     onOpenFilters = { showFilters = true },
-                    onClearFilters = viewModel::clearFilters,
-                    hScrollState = timelineHScroll,
-                    vScrollState = timelineVScroll
+                    onClearFilters = viewModel::clearFilters
                 )
                 WorkspaceTab.Characters -> CastScreen(
+                    projectId = viewModel.projectId,
                     section = castSection,
                     onSectionChange = viewModel::setCastSection,
                     characters = characters,
                     scenarios = scenarios,
-                    eventCountByScenario = events.groupingBy { it.scenarioId }.eachCount().mapNotNull { (id, count) ->
-                        id?.let { it to count }
-                    }.toMap(),
-                    onOpenCharacter = {
-                        viewModel.setCastSection(CastSection.Characters)
-                        onOpenCharacter(it)
-                    },
-                    onCreateCharacter = {
-                        viewModel.setCastSection(CastSection.Characters)
-                        onCreateCharacter()
-                    },
-                    onOpenScenario = {
-                        viewModel.setCastSection(CastSection.Scenarios)
-                        onOpenScenario(it)
-                    },
-                    onCreateScenario = {
-                        viewModel.setCastSection(CastSection.Scenarios)
-                        onCreateScenario()
-                    },
+                    relationships = relationships,
+                    stages = stages,
+                    events = events,
+                    onOpenCharacter = onOpenCharacter,
+                    onCreateCharacter = onCreateCharacter,
+                    onOpenScenario = onOpenScenario,
+                    onCreateScenario = onCreateScenario,
+                    onSaveRelationship = { rel, steps -> viewModel.saveRelationship(rel, steps) },
+                    onDeleteRelationship = { viewModel.deleteRelationship(it) },
                     charactersGridState = charactersGridState,
                     scenariosGridState = scenariosGridState
                 )
-                WorkspaceTab.Notes -> NotesScreen(
-                    notes = notes,
-                    onOpen = onOpenNote,
-                    onCreate = onCreateNote,
-                    listState = notesListState
-                )
-                WorkspaceTab.Script -> ScriptScreen(
-                    projectName = project?.name.orEmpty(),
-                    acts = acts,
-                    events = events,
-                    characters = characters,
-                    scenarios = scenarios,
-                    relations = eventRelations,
-                    config = scriptConfig,
-                    onConfigChange = viewModel::updateScriptConfig
-                )
-            }
+                WorkspaceTab.Notes -> Column {
+                    Segmented(
+                        TextSection.entries.map { it to it.label }, textSection, viewModel::setTextSection,
+                        Modifier.padding(horizontal = AppDimens.spaceMd, vertical = 4.dp)
+                    )
+                    when (textSection) {
+                        TextSection.Notes -> NotesScreen(notes, onOpenNote, onCreateNote, notesGridState)
+                        TextSection.Script -> ScriptScreen(
+                            projectName = project?.name.orEmpty(),
+                            acts = acts,
+                            events = events,
+                            characters = characters,
+                            scenarios = scenarios,
+                            relations = eventRelations,
+                            config = scriptConfig,
+                            onConfigChange = viewModel::updateScriptConfig
+                        )
+                    }
+                }
+            } }
         }
     }
 
-    if (renaming && project != null) {
-        NameDialog(
-            title = "Renombrar proyecto",
-            initial = project!!.name,
-            confirmLabel = "Guardar",
-            onConfirm = { viewModel.renameProject(it); renaming = false },
-            onDismiss = { renaming = false }
-        )
-    }
     if (showActs) {
         ActsSheet(
             acts = acts,
+            events = events,
             onDismiss = { showActs = false },
             onAdd = { viewModel.addAct(it) },
             onRename = { act, name -> viewModel.renameAct(act, name) },
@@ -340,9 +351,10 @@ fun WorkspaceScreen(
     if (showLines) {
         StoryLinesSheet(
             lines = storyLines,
+            events = events,
             onDismiss = { showLines = false },
             onAdd = { name, type -> viewModel.addStoryLine(name, type) },
-            onRename = { viewModel.updateStoryLine(it) },
+            onUpdate = { viewModel.updateStoryLine(it) },
             onMove = { id, up -> viewModel.moveStoryLine(id, up) },
             onDelete = { viewModel.deleteStoryLine(it) },
             onToggle = { id, visible -> viewModel.setStoryLineVisible(id, visible) }
@@ -358,124 +370,39 @@ fun WorkspaceScreen(
             onDismiss = { showFilters = false }
         )
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ActsSheet(
-    acts: List<Act>,
-    onDismiss: () -> Unit,
-    onAdd: (String) -> Unit,
-    onRename: (Act, String) -> Unit,
-    onMove: (String, Boolean) -> Unit,
-    onDelete: (String) -> Unit
-) {
-    var newName by remember { mutableStateOf("") }
-    var renaming by remember { mutableStateOf<Act?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(AppDimens.spaceMd)
-        ) {
-            Text("Actos", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-            acts.forEach { act ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(act.name, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { renaming = act }) { Icon(Icons.Outlined.Edit, "Renombrar") }
-                    IconButton(onClick = { onMove(act.id, true) }) { Icon(Icons.Outlined.KeyboardArrowUp, "Subir") }
-                    IconButton(onClick = { onMove(act.id, false) }) { Icon(Icons.Outlined.KeyboardArrowDown, "Bajar") }
-                    IconButton(
-                        onClick = { onDelete(act.id) },
-                        enabled = acts.size > 1
-                    ) { Icon(Icons.Outlined.Delete, "Eliminar") }
-                }
-            }
-            OutlinedTextField(newName, { newName = it }, label = { Text("Nuevo acto") }, modifier = Modifier.fillMaxWidth())
-            TextButton(onClick = {
-                onAdd(newName.ifBlank { "Nuevo acto" })
-                newName = ""
-            }) { Text("Añadir acto") }
-        }
+    quickEvent?.let { request ->
+        QuickEventSheet(
+            acts = acts,
+            storyLines = storyLines,
+            initialActId = request.actId,
+            onCreate = { draft, develop ->
+                quickEvent = null
+                viewModel.createEvent(draft.copy(position = request.position)) { if (develop) onOpenEvent(it) }
+            },
+            onDismiss = { quickEvent = null }
+        )
     }
-    renaming?.let { act ->
-        NameDialog(
-            title = "Renombrar acto",
-            initial = act.name,
-            confirmLabel = "Guardar",
-            onConfirm = { onRename(act, it); renaming = null },
-            onDismiss = { renaming = null }
+    val editable = project
+    if (editDetails && editable != null) {
+        ProjectDetailsSheet(
+            editable,
+            onSave = { name, synopsis, status ->
+                viewModel.renameProject(name)
+                viewModel.updateDetails(synopsis, status)
+                editDetails = false
+            },
+            onCover = viewModel::setCover,
+            onDismiss = { editDetails = false }
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StoryLinesSheet(
-    lines: List<StoryLine>,
-    onDismiss: () -> Unit,
-    onAdd: (String, StoryLineKind) -> Unit,
-    onRename: (StoryLine) -> Unit,
-    onMove: (String, Boolean) -> Unit,
-    onDelete: (String) -> Unit,
-    onToggle: (String, Boolean) -> Unit
-) {
-    var newName by remember { mutableStateOf("") }
-    var newType by remember { mutableStateOf(StoryLineKind.CUSTOM) }
-    var renaming by remember { mutableStateOf<StoryLine?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(AppDimens.spaceMd),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-        ) {
-            Text("Líneas argumentales", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-            lines.forEach { line ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        "${line.name}${if (!line.visible) " (oculta)" else ""}",
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = { onToggle(line.id, !line.visible) }) {
-                        Text(if (line.visible) "Ocultar" else "Mostrar")
-                    }
-                    IconButton(onClick = { renaming = line }) { Icon(Icons.Outlined.Edit, null) }
-                    IconButton(onClick = { onMove(line.id, true) }) { Icon(Icons.Outlined.KeyboardArrowUp, null) }
-                    IconButton(onClick = { onMove(line.id, false) }) { Icon(Icons.Outlined.KeyboardArrowDown, null) }
-                    IconButton(onClick = { onDelete(line.id) }, enabled = lines.size > 1) {
-                        Icon(Icons.Outlined.Delete, null)
-                    }
-                }
-            }
-            OutlinedTextField(newName, { newName = it }, label = { Text("Nueva línea") }, modifier = Modifier.fillMaxWidth())
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs),
-                modifier = Modifier.padding(vertical = AppDimens.spaceXs)
-            ) {
-                StoryLineKind.entries.take(4).forEach { kind ->
-                    SelectableChip(
-                        selected = newType == kind,
-                        onClick = { newType = kind },
-                        label = kind.label
-                    )
-                }
-            }
-            TextButton(onClick = {
-                onAdd(newName.ifBlank { "Nueva línea" }, newType)
-                newName = ""
-            }) { Text("Añadir línea") }
-        }
-    }
-    renaming?.let { line ->
-        NameDialog(
-            title = "Renombrar línea",
-            initial = line.name,
-            confirmLabel = "Guardar",
-            onConfirm = { onRename(line.copy(name = it)); renaming = null },
-            onDismiss = { renaming = null }
-        )
-    }
-}
+private data class QuickRequest(val actId: String? = null, val position: Pair<Float, Float>? = null)
+
+private val Destinations = listOf(
+    Triple(WorkspaceTab.Overview, "Panel", Icons.Outlined.Dashboard),
+    Triple(WorkspaceTab.Canvas, "Lienzo", Icons.Outlined.GridView),
+    Triple(WorkspaceTab.Timeline, "Tiempo", Icons.Outlined.ViewTimeline),
+    Triple(WorkspaceTab.Characters, "Elenco", Icons.Outlined.People),
+    Triple(WorkspaceTab.Notes, "Textos", Icons.AutoMirrored.Outlined.Notes)
+)

@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.shadow.storyvault.ui.theme.AppDimens
 
 /**
  * Control seleccionable reutilizable. Estados: normal, seleccionado, pulsado, deshabilitado.
@@ -65,15 +64,15 @@ fun SelectableChip(
             this.selected = selected
         },
         enabled = enabled,
-        shape = RoundedCornerShape(AppDimens.radiusPill),
+        shape = RoundedCornerShape(9.dp),
         color = container,
         contentColor = content,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, border),
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, border),
         interactionSource = interaction
     ) {
         Row(
             modifier = Modifier
-                .defaultMinSize(minHeight = 36.dp)
+                .defaultMinSize(minHeight = 38.dp)
                 .padding(PaddingValues(horizontal = 12.dp, vertical = 8.dp)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)

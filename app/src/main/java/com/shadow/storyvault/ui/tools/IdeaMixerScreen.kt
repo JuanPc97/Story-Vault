@@ -1,5 +1,22 @@
 package com.shadow.storyvault.ui.tools
 
+import com.shadow.storyvault.ui.library.icon
+import com.shadow.storyvault.ui.library.title
+import com.shadow.storyvault.ui.library.IdeaGlyph
+import com.shadow.storyvault.ui.components.Segmented
+import com.shadow.storyvault.ui.components.VaultCard
+import com.shadow.storyvault.ui.components.VaultRow
+import com.shadow.storyvault.ui.components.VaultTopBar
+import com.shadow.storyvault.ui.theme.StoryType
+import com.shadow.storyvault.ui.components.readable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -8,32 +25,23 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -44,7 +52,6 @@ import com.shadow.storyvault.StoryVaultApplication
 import com.shadow.storyvault.data.model.Idea
 import com.shadow.storyvault.domain.IdeaCategory
 import com.shadow.storyvault.domain.IdeaMixer
-import com.shadow.storyvault.domain.IdeaTags
 import com.shadow.storyvault.domain.MixerCombo
 import com.shadow.storyvault.domain.MixerMode
 import com.shadow.storyvault.ui.components.EmptyState
@@ -157,7 +164,6 @@ class IdeaMixerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun IdeaMixerScreen(
     viewModel: IdeaMixerViewModel,
@@ -166,196 +172,84 @@ fun IdeaMixerScreen(
     onSavedIdea: (String) -> Unit
 ) {
     val snapshot by viewModel.state.collectAsStateWithLifecycle()
-    val ui = snapshot.first
-    val ideas = snapshot.second
+    val (ui, ideas) = snapshot
     val result = ui.result
-
     BackHandler(enabled = result != null) { viewModel.discard() }
-
+    val canMix = when (ui.mode) {
+        MixerMode.MANUAL -> IdeaMixer.canMixManual(ui.selectedIds)
+        MixerMode.RANDOM -> IdeaMixer.canMixRandom(ideas, ui.preferredCategories)
+    }
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Mezclador") },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (result != null) viewModel.discard() else onBack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
+        topBar = { VaultTopBar("Mezclador de ideas", { if (result != null) viewModel.discard() else onBack() }) },
+        bottomBar = {
+            // La acción siempre a mano, aunque la lista de ideas sea larga.
+            if (ideas.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = AppDimens.spaceMd, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+            ) {
+                if (result == null) Button(onClick = viewModel::mix, enabled = canMix, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
+                    Text(if (ui.mode == MixerMode.MANUAL && !canMix) "Elige al menos ${IdeaMixer.MIN_COUNT}" else "Mezclar")
+                } else {
+                    if (ui.mode == MixerMode.RANDOM) OutlinedButton(onClick = viewModel::another) {
+                        Icon(Icons.Outlined.Shuffle, null, Modifier.size(18.dp)); Text("Otra mezcla", Modifier.padding(start = 8.dp))
                     }
+                    Button(onClick = { viewModel.saveAsIdea(onSavedIdea) }) { Text("Guardar como idea") }
                 }
-            )
+            }
         }
     ) { padding ->
         when {
             ideas.isEmpty() -> EmptyState(
-                title = "Todavía no tienes Ideas",
-                body = "Crea una en la biblioteca para poder combinarla aquí.",
-                actionLabel = "Crear Idea",
-                onAction = onCreateIdea,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
+                title = "Faltan ingredientes", body = "El Mezclador junta ideas de tu Biblioteca. Guarda un par y vuelve.",
+                actionLabel = "Guardar una idea", onAction = onCreateIdea, modifier = Modifier.fillMaxSize().padding(padding)
             )
-            result != null -> MixerResultPane(
-                combo = result,
-                padding = padding,
-                onAnother = viewModel::another,
-                onDiscard = viewModel::discard,
-                onSave = { viewModel.saveAsIdea(onSavedIdea) }
-            )
-            else -> MixerSetupPane(
-                ui = ui,
-                ideas = ideas,
-                padding = padding,
-                onMode = viewModel::setMode,
-                onToggleIdea = viewModel::toggleIdea,
-                onCount = viewModel::setCount,
-                onToggleCategory = viewModel::toggleCategory,
-                onMix = viewModel::mix
-            )
+            result != null -> MixerResult(result, padding)
+            else -> MixerSetup(ui, ideas, padding, viewModel)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MixerSetupPane(
-    ui: MixerUiState,
-    ideas: List<Idea>,
-    padding: PaddingValues,
-    onMode: (MixerMode) -> Unit,
-    onToggleIdea: (String) -> Unit,
-    onCount: (Int) -> Unit,
-    onToggleCategory: (IdeaCategory) -> Unit,
-    onMix: () -> Unit
-) {
-    val canMix = when (ui.mode) {
-        MixerMode.MANUAL -> IdeaMixer.canMixManual(ui.selectedIds)
-        MixerMode.RANDOM -> IdeaMixer.canMixRandom(ideas, ui.preferredCategories)
-    }
+private fun MixerSetup(ui: MixerUiState, ideas: List<Idea>, padding: PaddingValues, viewModel: IdeaMixerViewModel) {
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(padding),
-        contentPadding = PaddingValues(
-            start = AppDimens.spaceMd,
-            end = AppDimens.spaceMd,
-            bottom = AppDimens.spaceXl
-        ),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)
+        Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(horizontal = AppDimens.spaceMd, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm), horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)) {
-                SelectableChip(
-                    selected = ui.mode == MixerMode.MANUAL,
-                    onClick = { onMode(MixerMode.MANUAL) },
-                    label = "Manual"
-                )
-                SelectableChip(
-                    selected = ui.mode == MixerMode.RANDOM,
-                    onClick = { onMode(MixerMode.RANDOM) },
-                    label = "Aleatorio"
-                )
-            }
-        }
-        if (ui.mode == MixerMode.RANDOM) {
-            item {
-                SectionLabel("Cuántas")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)) {
-                    IdeaMixer.COUNT_OPTIONS.forEach { count ->
-                        SelectableChip(
-                            selected = ui.randomCount == count,
-                            onClick = { onCount(count) },
-                            label = count.toString()
-                        )
-                    }
-                }
-            }
-            item {
-                SectionLabel("Categorías")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceXs),
-                    verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-                ) {
-                    IdeaCategory.entries.forEach { category ->
-                        SelectableChip(
-                            selected = category in ui.preferredCategories,
-                            onClick = { onToggleCategory(category) },
-                            label = "${category.emoji} ${category.label}"
-                        )
-                    }
-                }
-            }
-        }
-        if (ui.mode == MixerMode.MANUAL) {
-            items(ideas, key = { it.id }) { idea ->
-                MixerIdeaRow(
-                    idea = idea,
-                    selected = idea.id in ui.selectedIds,
-                    onToggle = { onToggleIdea(idea.id) }
-                )
-            }
-        }
-        item {
-            Spacer(Modifier.height(AppDimens.spaceSm))
-            Button(
-                onClick = onMix,
-                enabled = canMix,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Mezclar") }
-        }
-    }
-}
-
-@Composable
-private fun MixerIdeaRow(
-    idea: Idea,
-    selected: Boolean,
-    onToggle: () -> Unit
-) {
-    Card(
-        onClick = onToggle,
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(AppDimens.spaceMd)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    IdeaMixer.displayTitle(idea),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (idea.favorite) {
-                    Icon(
-                        Icons.Outlined.Star,
-                        contentDescription = "Favorita",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Text(
-                "${idea.category.emoji} ${idea.category.label}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Segmented(
+                listOf(MixerMode.MANUAL to "Las elijo yo", MixerMode.RANDOM to "Al azar"), ui.mode, viewModel::setMode, Modifier.readable()
             )
-            if (idea.tags.isNotEmpty()) {
-                Text(
-                    idea.tags.take(4).joinToString(" ") { IdeaTags.display(it) },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = AppDimens.spaceXs)
+        }
+        if (ui.mode == MixerMode.RANDOM) item {
+            Column(Modifier.readable().fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)) {
+                Column {
+                    SectionLabel("Cuántas")
+                    Segmented(IdeaMixer.COUNT_OPTIONS.map { it to it.toString() }, ui.randomCount, viewModel::setCount)
+                }
+                Column {
+                    SectionLabel("Solo de estas categorías, o de todas")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ideas.map { it.category }.distinct().sorted().forEach { category ->
+                            SelectableChip(
+                                category in ui.preferredCategories, { viewModel.toggleCategory(category) }, category.title,
+                                leadingIcon = category.icon
+                            )
+                        }
+                    }
+                }
+            }
+        } else items(ideas, key = { it.id }) { idea ->
+            val on = idea.id in ui.selectedIds
+            val colors = MaterialTheme.colorScheme
+            VaultCard(
+                Modifier.readable().fillMaxWidth().semantics { selected = on }, onClick = { viewModel.toggleIdea(idea.id) },
+                color = if (on) colors.primaryContainer else colors.surface, border = if (on) colors.primary else colors.outlineVariant
+            ) {
+                VaultRow(
+                    IdeaMixer.displayTitle(idea), subtitle = idea.description.ifBlank { idea.category.title }, authored = true,
+                    leading = { IdeaGlyph(idea.category) },
+                    trailing = if (on) ({ Icon(Icons.Outlined.Check, "Elegida", tint = colors.primary) }) else null
                 )
             }
         }
@@ -363,78 +257,32 @@ private fun MixerIdeaRow(
 }
 
 @Composable
-private fun MixerResultPane(
-    combo: MixerCombo,
-    padding: PaddingValues,
-    onAnother: () -> Unit,
-    onDiscard: () -> Unit,
-    onSave: () -> Unit
-) {
+private fun MixerResult(combo: MixerCombo, padding: PaddingValues) {
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(padding),
-        contentPadding = PaddingValues(
-            start = AppDimens.spaceMd,
-            end = AppDimens.spaceMd,
-            bottom = AppDimens.spaceXl
-        ),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)
+        Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(AppDimens.spaceMd),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        items(combo.ideas, key = { it.id }) { idea ->
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Column(Modifier.padding(AppDimens.spaceMd)) {
-                    Text(IdeaMixer.displayTitle(idea), style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "${idea.category.emoji} ${idea.category.label}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val body = IdeaMixer.relevantBody(idea)
-                    if (body.isNotEmpty()) {
-                        Text(
-                            body,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(top = AppDimens.spaceXs)
-                        )
-                    }
-                }
-            }
-        }
         item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Column(Modifier.padding(AppDimens.spaceMd)) {
-                    Text("Combinación", style = MaterialTheme.typography.titleMedium)
-                    IdeaMixer.combinationLines(combo.ideas).forEach { line ->
-                        Text(
-                            line,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(top = AppDimens.spaceXs)
-                        )
-                    }
-                }
-            }
+            Text(
+                "¿Y si fueran la misma historia?", style = StoryType.headline,
+                modifier = Modifier.readable().fillMaxWidth().padding(bottom = AppDimens.spaceMd)
+            )
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)) {
-                Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
-                    Text("💾  Guardar como Idea")
-                }
-                OutlinedButton(onClick = onAnother, modifier = Modifier.fillMaxWidth()) {
-                    Text("🔄  Otra combinación")
-                }
-                OutlinedButton(onClick = onDiscard, modifier = Modifier.fillMaxWidth()) {
-                    Text("🗑️  Descartar")
+        itemsIndexed(combo.ideas, key = { _, it -> it.id }) { i, idea ->
+            Column(Modifier.readable().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (i > 0) Icon(
+                    Icons.Outlined.Add, "y", Modifier.padding(vertical = 8.dp).size(22.dp), tint = MaterialTheme.colorScheme.primary
+                )
+                VaultCard(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(14.dp)) {
+                        IdeaGlyph(idea.category)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(IdeaMixer.displayTitle(idea), style = StoryType.title)
+                            IdeaMixer.relevantBody(idea).ifBlank { null }?.let {
+                                Text(it, style = StoryType.excerpt, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
+                    }
                 }
             }
         }

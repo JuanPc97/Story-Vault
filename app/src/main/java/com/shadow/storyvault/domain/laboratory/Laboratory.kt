@@ -155,6 +155,7 @@ object Laboratory {
         ledger: StoryLedger,
         session: GuideSession
     ): Int {
+        // Sesgo de oferta. No asigna actos del Project.
         val suspects = ledger.assertions.any { it.predicate == Predicate.SUSPECTS }
         return when (offer.point.stage) {
             PlotStage.EARLY -> if (!suspects) 4 else 0

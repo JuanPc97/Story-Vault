@@ -21,26 +21,6 @@ enum class IdeaCategory(
             "Detalles visuales", "Diálogo"
         )
     ),
-    CHARACTER(
-        "character",
-        "👤",
-        "Personaje",
-        "Una idea relacionada con un personaje concreto.",
-        listOf(
-            "Personalidad", "Objetivos", "Motivaciones", "Fortalezas", "Debilidades",
-            "Miedos", "Conflictos", "Relaciones", "Arco potencial", "Detalles"
-        )
-    ),
-    ARCHETYPE(
-        "archetype",
-        "🎭",
-        "Arquetipo",
-        "Un concepto de personaje reutilizable que puede servir como punto de partida.",
-        listOf(
-            "Rol narrativo", "Personalidad", "Características", "Motivaciones",
-            "Fortalezas", "Debilidades", "Función narrativa", "Variaciones", "Inspiraciones"
-        )
-    ),
     PLOT(
         "plot",
         "📖",
@@ -61,26 +41,6 @@ enum class IdeaCategory(
             "Escalada", "Punto de ruptura", "Posibles consecuencias"
         )
     ),
-    THEME(
-        "theme",
-        "🧠",
-        "Tema",
-        "Una idea, pregunta o concepto que podría explorarse en una historia.",
-        listOf(
-            "Concepto", "Pregunta central", "Ideas relacionadas", "Posturas posibles",
-            "Contradicciones", "Cómo podría aparecer en una historia"
-        )
-    ),
-    WORLD(
-        "world",
-        "🌎",
-        "Mundo",
-        "Ideas relacionadas con ambientación, reglas, sociedades, lugares, culturas, magia, tecnología, etc.",
-        listOf(
-            "Concepto", "Reglas", "Sociedad", "Historia", "Lugares",
-            "Cultura", "Tecnología / magia", "Conflictos", "Detalles"
-        )
-    ),
     TWIST(
         "twist",
         "🔀",
@@ -89,6 +49,46 @@ enum class IdeaCategory(
         listOf(
             "Situación inicial", "Revelación", "Preparación", "Momento de revelación",
             "Consecuencias", "Posibles pistas"
+        )
+    ),
+    FORESHADOWING(
+        "foreshadowing",
+        "🔮",
+        "Foreshadowing",
+        "Una pista, indicio o detalle que anticipa un acontecimiento futuro.",
+        listOf(
+            "Qué anticipa", "Cómo se muestra", "Dónde aparece",
+            "Quién puede notarlo", "Cómo se confirma después", "Variantes"
+        )
+    ),
+    ARC(
+        "arc",
+        "🌀",
+        "Arco narrativo",
+        "La evolución de un personaje, una relación, un conflicto o una trama.",
+        listOf(
+            "Quién o qué cambia", "Estado inicial", "Motor del cambio",
+            "Etapas", "Punto de no retorno", "Estado final", "Coste del cambio"
+        )
+    ),
+    CHARACTER(
+        "character",
+        "👤",
+        "Personaje",
+        "Una idea relacionada con un personaje concreto.",
+        listOf(
+            "Personalidad", "Objetivos", "Motivaciones", "Fortalezas", "Debilidades",
+            "Miedos", "Conflictos", "Relaciones", "Arco potencial", "Detalles"
+        )
+    ),
+    ARCHETYPE(
+        "archetype",
+        "🎭",
+        "Arquetipo",
+        "Un concepto de personaje reutilizable que puede servir como punto de partida.",
+        listOf(
+            "Rol narrativo", "Personalidad", "Características", "Motivaciones",
+            "Fortalezas", "Debilidades", "Función narrativa", "Variaciones", "Inspiraciones"
         )
     ),
     RELATION(
@@ -110,6 +110,36 @@ enum class IdeaCategory(
             "Contexto", "Personajes", "Intención", "Tema", "Frase / diálogo", "Subtexto"
         )
     ),
+    THEME(
+        "theme",
+        "🧠",
+        "Tema",
+        "Una idea, pregunta o concepto que podría explorarse en una historia.",
+        listOf(
+            "Concepto", "Pregunta central", "Ideas relacionadas", "Posturas posibles",
+            "Contradicciones", "Cómo podría aparecer en una historia"
+        )
+    ),
+    LESSON(
+        "lesson",
+        "📘",
+        "Lección",
+        "Un aprendizaje, una moraleja o una idea que una historia puede explorar.",
+        listOf(
+            "Aprendizaje", "Quién lo descubre", "Cómo se revela",
+            "Coste", "Contraste", "Cómo aparece en una historia"
+        )
+    ),
+    SYMBOL(
+        "symbol",
+        "⚜️",
+        "Símbolo",
+        "Un objeto, imagen, motivo o elemento recurrente con significado narrativo.",
+        listOf(
+            "Elemento", "Significado", "Cómo aparece",
+            "Variaciones", "Asociación emocional", "Uso narrativo"
+        )
+    ),
     VISUAL(
         "visual",
         "🎨",
@@ -118,6 +148,16 @@ enum class IdeaCategory(
         listOf(
             "Concepto", "Descripción", "Estética", "Elementos",
             "Composición", "Inspiraciones", "Uso narrativo"
+        )
+    ),
+    WORLD(
+        "world",
+        "🌎",
+        "Mundo",
+        "Ideas relacionadas con ambientación, reglas, sociedades, lugares, culturas, magia, tecnología, etc.",
+        listOf(
+            "Concepto", "Reglas", "Sociedad", "Historia", "Lugares",
+            "Cultura", "Tecnología / magia", "Conflictos", "Detalles"
         )
     ),
     FREE(
@@ -152,6 +192,81 @@ enum class IdeaQuickFilter(val label: String) {
     RECENT("Recientes"),
     DEVELOPING("En desarrollo"),
     ARCHIVED("Archivadas")
+}
+
+enum class LibraryViewMode(val id: String, val label: String) {
+    COMPACT("compact", "Compacta"),
+    NORMAL("normal", "Normal"),
+    LARGE("large", "Grande"),
+    LIST("list", "Lista");
+
+    companion object {
+        fun fromId(id: String?): LibraryViewMode =
+            entries.find { it.id == id } ?: NORMAL
+    }
+}
+
+data class IdeaCardPresentation(
+    val title: String,
+    val categoryLine: String,
+    val summary: String?,
+    val tags: List<String>,
+    val showStatus: Boolean
+)
+
+object LibraryLayout {
+    const val CATALOG_COMPACT_LIMIT = 8
+
+    /** Cuántas fichas caben sin partir los títulos: depende del ancho real, también en tableta. */
+    fun columns(mode: LibraryViewMode, widthDp: Int): Int {
+        val narrowest = when (mode) {
+            LibraryViewMode.COMPACT -> 124
+            LibraryViewMode.NORMAL -> 164
+            LibraryViewMode.LARGE -> 300
+            LibraryViewMode.LIST -> return 1
+        }
+        return (widthDp / narrowest).coerceAtLeast(1)
+    }
+
+    fun cardTagLimit(mode: LibraryViewMode): Int = when (mode) {
+        LibraryViewMode.COMPACT -> 1
+        LibraryViewMode.NORMAL -> 3
+        LibraryViewMode.LARGE -> 6
+        LibraryViewMode.LIST -> 8
+    }
+
+    fun card(idea: Idea, mode: LibraryViewMode): IdeaCardPresentation {
+        val summary = idea.description.trim().ifBlank { null }
+        val tags = idea.tags.distinctBy { TextMatch.fold(it) }.take(cardTagLimit(mode))
+        return IdeaCardPresentation(
+            title = idea.title.ifBlank { "Sin título" },
+            categoryLine = when (mode) {
+                LibraryViewMode.COMPACT -> "${idea.category.emoji} ${idea.category.label}"
+                else -> "${idea.category.emoji} ${idea.category.label} · ${idea.status.label}"
+            },
+            summary = when (mode) {
+                LibraryViewMode.COMPACT -> null
+                LibraryViewMode.NORMAL -> summary?.lineSequence()?.firstOrNull()?.trim()?.ifBlank { null }
+                LibraryViewMode.LARGE, LibraryViewMode.LIST -> summary
+            },
+            tags = tags,
+            showStatus = mode != LibraryViewMode.COMPACT
+        )
+    }
+}
+
+object LibraryCatalog {
+    fun tagsOf(ideas: List<Idea>): List<String> =
+        ideas.flatMap { it.tags }
+            .mapNotNull { IdeaTags.normalize(it) }
+            .distinctBy { TextMatch.fold(it) }
+            .sortedBy { TextMatch.fold(it) }
+
+    fun visible(tags: List<String>, expanded: Boolean, limit: Int = LibraryLayout.CATALOG_COMPACT_LIMIT): List<String> =
+        if (expanded || tags.size <= limit) tags else tags.take(limit)
+
+    fun canExpand(tags: List<String>, limit: Int = LibraryLayout.CATALOG_COMPACT_LIMIT): Boolean =
+        tags.size > limit
 }
 
 object IdeaTemplates {
@@ -275,6 +390,9 @@ data class IdeaFilters(
     val chipLabel: String
         get() = if (!isActive) "Filtros" else "Filtros · $activeCount"
 
+    val tagsChipLabel: String
+        get() = if (tags.isEmpty()) "Etiquetas" else "Etiquetas · ${tags.size}"
+
     fun matches(idea: Idea): Boolean {
         if (categories.isNotEmpty() && idea.category.id !in categories) return false
         if (statuses.isNotEmpty() && idea.status.id !in statuses) return false
@@ -288,6 +406,18 @@ data class IdeaFilters(
 
     fun apply(ideas: List<Idea>): List<Idea> =
         if (!isActive) ideas else ideas.filter { matches(it) }
+
+    fun toggleTag(tag: String): IdeaFilters {
+        val normalized = IdeaTags.normalize(tag) ?: return this
+        val next = tags.toMutableSet()
+        val existing = next.firstOrNull { TextMatch.fold(it) == TextMatch.fold(normalized) }
+        if (existing != null) next.remove(existing) else next.add(normalized)
+        return copy(tags = next)
+    }
+
+    fun withoutCategory(id: String): IdeaFilters = copy(categories = categories - id)
+
+    fun withoutStatus(id: String): IdeaFilters = copy(statuses = statuses - id)
 
     companion object {
         val NONE = IdeaFilters()

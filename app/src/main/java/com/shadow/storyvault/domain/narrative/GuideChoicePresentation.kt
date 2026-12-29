@@ -40,6 +40,33 @@ object GuideChoicePresentation {
         section.filter { it.choice.id !in selectedIds }
 
     /**
+     * Primeras opciones que la UI debe mostrar antes de «Ver más».
+     * No cambia el ranking: solo recorta la presentación.
+     */
+    fun collapsedVisibleIds(
+        ranked: List<RankedChoice>,
+        sections: RankedSections,
+        selectedIds: Collection<String>,
+        expanded: Boolean,
+        limit: Int = 5
+    ): List<String> {
+        val selectedSet = selectedIds.toSet()
+        val pinned = selectedRows(ranked, selectedIds).map { it.choice.id }
+        if (expanded) {
+            val catalog = visibleCatalogIds(ranked, sections, selectedIds)
+            return (pinned + catalog.filter { it !in selectedSet }).distinct()
+        }
+        val pool = if (sections.showRecommendations) {
+            minusSelected(sections.priority, selectedSet) +
+                minusSelected(sections.secondary, selectedSet) +
+                minusSelected(sections.rest, selectedSet)
+        } else {
+            ranked.filter { it.choice.id !in selectedSet }
+        }
+        return (pinned + pool.map { it.choice.id }.take(limit)).distinct()
+    }
+
+    /**
      * Opciones que la UI debe pintar sin colapsar bandas:
      * elegidas + priority + secondary + rest, sin duplicados.
      */

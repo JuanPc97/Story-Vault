@@ -12,13 +12,13 @@ import org.junit.Test
 class Block15LogicTest {
 
     @Test
-    fun firstStep_isStoryType_notANineStageDump() {
+    fun firstStep_isTitle_notANineStageDump() {
         val session = ScriptGuide.begin(ScriptGuide.start())
         val step = LaboratoryFlow.current(session)
-        assertEquals(GuideIds.IDEA_TYPE, step.id)
-        assertEquals(GuideIds.IDEA_TYPE, step.fieldId)
+        assertEquals(GuideIds.IDEA_TITLE, step.id)
+        assertEquals(GuideIds.IDEA_TITLE, step.fieldId)
         assertEquals(LaboratoryStepKind.FIELD, step.kind)
-        assertEquals("¿Qué quieres crear?", step.question)
+        assertEquals("¿Cómo se llama esta historia?", step.question)
         assertEquals(GuideStage.IDEA, session.current)
         assertEquals(1, session.progressNumber)
         assertTrue(session.progressTotal > GuideStage.COUNT)
@@ -27,35 +27,35 @@ class Block15LogicTest {
     }
 
     @Test
-    fun afterSelectingType_nextIsNucleus() {
+    fun afterTitle_nextIsType() {
         var session = ScriptGuide.begin(ScriptGuide.start())
-        session = ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, "mystery")
+        session = ScriptGuide.setFreeText(session, GuideIds.IDEA_TITLE, "Noche en el puerto")
         session = ScriptGuide.goNext(session)
         val step = LaboratoryFlow.current(session)
-        assertEquals(GuideIds.IDEA_NUCLEUS, step.id)
-        assertEquals("¿Qué hay en el centro de esta historia?", step.question)
+        assertEquals(GuideIds.IDEA_TYPE, step.id)
+        assertEquals("¿Qué tono o género la define?", step.question)
         assertEquals(GuideStage.IDEA, session.current)
-        assertEquals(setOf("mystery"), ScriptGuide.answerOf(session, GuideIds.IDEA_TYPE).selectedIds)
+        assertEquals("Noche en el puerto", ScriptGuide.answerOf(session, GuideIds.IDEA_TITLE).text)
     }
 
     @Test
     fun goingBack_returnsToPreviousStep_andKeepsLaterAnswers() {
         var session = ScriptGuide.begin(ScriptGuide.start())
-        session = ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, "adventure")
+        session = ScriptGuide.setFreeText(session, GuideIds.IDEA_TITLE, "Noche en el puerto")
         session = ScriptGuide.goNext(session)
-        session = ScriptGuide.selectSingle(session, GuideIds.IDEA_NUCLEUS, "findPlace")
+        session = ScriptGuide.toggleMulti(session, GuideIds.IDEA_TYPE, "adventure")
         session = ScriptGuide.goNext(session)
         assertEquals(GuideIds.IDEA_THEMES, session.currentStepId)
 
         session = ScriptGuide.goBack(session)
-        assertEquals(GuideIds.IDEA_NUCLEUS, session.currentStepId)
-        assertEquals(setOf("findPlace"), ScriptGuide.answerOf(session, GuideIds.IDEA_NUCLEUS).selectedIds)
+        assertEquals(GuideIds.IDEA_TYPE, session.currentStepId)
         assertEquals(setOf("adventure"), ScriptGuide.answerOf(session, GuideIds.IDEA_TYPE).selectedIds)
+        assertEquals("Noche en el puerto", ScriptGuide.answerOf(session, GuideIds.IDEA_TITLE).text)
 
         session = ScriptGuide.goBack(session)
-        assertEquals(GuideIds.IDEA_TYPE, session.currentStepId)
-        assertEquals(setOf("findPlace"), ScriptGuide.answerOf(session, GuideIds.IDEA_NUCLEUS).selectedIds)
-        assertEquals("Encontrar el propio lugar", ScriptGuide.resolvedChoiceLabel(session, GuideIds.IDEA_NUCLEUS))
+        assertEquals(GuideIds.IDEA_TITLE, session.currentStepId)
+        assertEquals(setOf("adventure"), ScriptGuide.answerOf(session, GuideIds.IDEA_TYPE).selectedIds)
+        assertEquals("Aventura", ScriptGuide.resolvedChoiceLabel(session, GuideIds.IDEA_TYPE))
     }
 
     @Test
@@ -72,21 +72,25 @@ class Block15LogicTest {
     }
 
     @Test
-    fun flow_reachesEveryExistingField_andKeepsGuideStageInSync() {
+    fun flow_walksFoundationConstructionAndReview() {
         val covered = LaboratoryFlow.coveredFieldIds()
-        val defined = GuideContent.fields.map { it.id }.toSet()
-        assertEquals(defined, covered)
-        assertTrue(LaboratoryFlow.steps().any { it.id == LaboratoryFlow.STEP_CHARACTERS })
-        assertTrue(LaboratoryFlow.steps().any { it.id == LaboratoryFlow.STEP_PLOT })
-        assertTrue(LaboratoryFlow.steps().any { it.id == LaboratoryFlow.STEP_SUMMARY })
+        assertTrue(covered.contains(GuideIds.IDEA_TITLE))
+        assertTrue(covered.contains(GuideIds.PROTAGONIST_ARCHETYPE))
+        assertTrue(covered.contains(GuideIds.WORLD_TYPE))
+        assertFalse(covered.contains(GuideIds.IDEA_PREMISE))
+        assertFalse(covered.contains(GuideIds.CONFLICT_MAIN))
+        assertFalse(covered.contains(GuideIds.CLIMAX_MOMENT))
+        assertTrue(LaboratoryFlow.steps().any { it.id == LaboratoryFlow.STEP_CONSTRUCTION })
+        assertTrue(LaboratoryFlow.steps().any { it.id == LaboratoryFlow.STEP_REVIEW })
+        assertTrue(LaboratoryFlow.stepOf(LaboratoryFlow.STEP_CHARACTERS) != null)
 
         var session = ScriptGuide.begin(ScriptGuide.start())
         val seenFields = linkedSetOf<String>()
-        val seenStages = linkedSetOf<GuideStage>()
+        val seenModes = linkedSetOf<LaboratoryMode>()
         while (true) {
             val step = LaboratoryFlow.current(session)
             assertEquals(LaboratoryFlow.stageOf(step), session.current)
-            seenStages += session.current
+            seenModes += LaboratoryExperience.modeOf(session)
             if (step.kind == LaboratoryStepKind.FIELD) {
                 seenFields += checkNotNull(step.fieldId)
             }
@@ -95,11 +99,14 @@ class Block15LogicTest {
             assertEquals(next.id, session.currentStepId)
         }
         assertEquals(GuideStage.SUMMARY, session.current)
+        assertEquals(LaboratoryMode.REVIEW, LaboratoryExperience.modeOf(session))
         assertFalse(session.canContinue)
         assertTrue(seenFields.contains(GuideIds.IDEA_TITLE))
-        assertTrue(seenFields.contains(GuideIds.IDEA_PREMISE))
         assertTrue(seenFields.contains(GuideIds.PROTAGONIST_ARCHETYPE))
-        assertEquals(GuideStage.entries.toSet(), seenStages)
+        assertEquals(
+            setOf(LaboratoryMode.FOUNDATION, LaboratoryMode.CONSTRUCTION, LaboratoryMode.REVIEW),
+            seenModes
+        )
         assertNull(LaboratoryFlow.next(session))
     }
 
@@ -109,6 +116,6 @@ class Block15LogicTest {
         assertEquals(GuideIds.PROTAGONIST_ARCHETYPE, session.currentStepId)
         assertEquals(GuideStage.PROTAGONIST, session.current)
         assertEquals("¿Quién protagoniza esto?", LaboratoryFlow.current(session).question)
-        assertNotEquals(GuideIds.IDEA_TYPE, session.currentStepId)
+        assertNotEquals(GuideIds.IDEA_TITLE, session.currentStepId)
     }
 }

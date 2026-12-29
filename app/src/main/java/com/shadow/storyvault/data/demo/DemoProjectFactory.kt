@@ -1,5 +1,10 @@
 package com.shadow.storyvault.data.demo
 
+import com.shadow.storyvault.data.model.RelationshipStage
+import com.shadow.storyvault.data.model.Secret
+import com.shadow.storyvault.data.model.SecretLink
+import com.shadow.storyvault.domain.SecretKind
+import com.shadow.storyvault.domain.SecretRole
 import com.shadow.storyvault.data.model.Act
 import com.shadow.storyvault.data.model.Character
 import com.shadow.storyvault.data.model.CharacterRelationship
@@ -71,7 +76,8 @@ object DemoProjectFactory {
             motivation = "Su hermano Leo desapareció el día en que los relojes se detuvieron.",
             fear = "Que el tiempo se la trague a ella también.",
             arc = "Pasa de medir la vida a habitarla.",
-            notes = "Siempre lleva un destornillador de relojero en el bolsillo."
+            notes = "Siempre lleva un destornillador de relojero en el bolsillo.",
+            backstory = "Aprendió el oficio de un abuelo que nunca llegó tarde. Crió a Leo desde los diecinueve."
         )
         val nilo = Character(
             id = VaultRepository.newId(),
@@ -86,7 +92,8 @@ object DemoProjectFactory {
             motivation = "Él ya lo hizo una vez.",
             fear = "Volver a deberle algo a Sira.",
             arc = "De espectador a sacrificio consciente.",
-            notes = "Nunca mira los relojes de frente."
+            notes = "Nunca mira los relojes de frente.",
+            backstory = "Vendió una hora a Sira para salvar a alguien. No recuerda a quién."
         )
         val sira = Character(
             id = VaultRepository.newId(),
@@ -176,8 +183,8 @@ object DemoProjectFactory {
             actId = act.id,
             storyLineIds = lines.map { it.id },
             characterIds = chars.map { it.id },
-            canvasX = x,
-            canvasY = y,
+            canvasX = x * 2.3f,
+            canvasY = y * 2.1f,
             temporalOrder = order,
             durationType = duration,
             durationStart = start,
@@ -422,8 +429,8 @@ Camina sin destino. Por primera vez, el tiempo le parece un paisaje y no una deu
                 projectId = projectId,
                 title = "¿Un idioma?",
                 text = "Las campanas podrían ser un idioma, no una alarma. Cada tañido = una palabra que Sira no quiere que el pueblo aprenda.",
-                canvasX = 80f,
-                canvasY = 300f,
+                canvasX = 184f,
+                canvasY = 680f,
                 createdAt = now,
                 updatedAt = now
             ),
@@ -432,8 +439,8 @@ Camina sin destino. Por primera vez, el tiempo le parece un paisaje y no una deu
                 projectId = projectId,
                 title = "Olor del mercado",
                 text = "Cobre, lluvia y cera. Evitar describirlo como 'mágico'. Es un mercado sucio que trafica con algo invisible.",
-                canvasX = 560f,
-                canvasY = 360f,
+                canvasX = 1500f,
+                canvasY = 690f,
                 createdAt = now,
                 updatedAt = now
             ),
@@ -525,13 +532,42 @@ Camina sin destino. Por primera vez, el tiempo le parece un paisaje y no una deu
                 description = "Sira quiere las horas de Marina; Marina quiere a su hermano."
             )
         )
+        val (_, withNilo, withSira) = relationships
+        val stages = listOf(
+            RelationshipStage(VaultRepository.newId(), withNilo.id, e1.id, "Desconocidos", "Él sabe más de lo que dice.", 0),
+            RelationshipStage(VaultRepository.newId(), withNilo.id, e4.id, "Enfrentados", "Marina pide ayuda; él se niega.", 1),
+            RelationshipStage(VaultRepository.newId(), withNilo.id, e6.id, "Cómplices", "Se estrechan la mano.", 2),
+            RelationshipStage(VaultRepository.newId(), withNilo.id, e9.id, "En deuda", "Nilo paga con su última hora.", 3),
+            RelationshipStage(VaultRepository.newId(), withSira.id, e7.id, "Trato sobre la mesa", "Sira pone precio a Leo.", 0)
+        )
+        val secrets = listOf(
+            Secret(
+                VaultRepository.newId(), projectId, "¿Dónde está Leo?",
+                "Encerrado tras el cristal del reloj de Sira.", SecretKind.MYSTERY, now, now,
+                listOf(
+                    SecretLink(e2.id, SecretRole.CLUE, "El silbato azul junto a la vía"),
+                    SecretLink(e3.id, SecretRole.CLUE, "La dirección en el cristal"),
+                    SecretLink(e7.id, SecretRole.REVEAL)
+                )
+            ),
+            Secret(
+                VaultRepository.newId(), projectId, "El destornillador de Marina",
+                "No es una manía: es lo que desmonta el reloj de Sira.", SecretKind.FORESHADOWING, now, now,
+                listOf(SecretLink(e8.id, SecretRole.CLUE), SecretLink(e10.id, SecretRole.REVEAL))
+            ),
+            Secret(
+                VaultRepository.newId(), projectId, "¿A quién salvó Nilo?",
+                "", SecretKind.PROMISE, now, now, listOf(SecretLink(e4.id, SecretRole.CLUE, "«Yo ya pagué»"))
+            )
+        )
 
         val project = Project(
             id = projectId,
             name = "La estación de las tres campanas",
             imagePath = null,
             createdAt = now,
-            updatedAt = now
+            updatedAt = now,
+            synopsis = "En un pueblo que pierde minutos, una relojera oye una campana que nadie más reconoce y baja a buscar a su hermano al mercado donde se venden las horas."
         )
 
         repository.insertDemoBundle(
@@ -544,7 +580,9 @@ Camina sin destino. Por primera vez, el tiempo le parece un paisaje y no una deu
             connectionList = connections,
             relationshipList = relationships,
             scenarioList = listOf(taller, estacion, mercado),
-            relationList = eventRelations
+            relationList = eventRelations,
+            stageList = stages,
+            secretList = secrets
         )
         return projectId
     }

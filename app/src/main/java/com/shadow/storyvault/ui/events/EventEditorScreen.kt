@@ -2,58 +2,52 @@ package com.shadow.storyvault.ui.events
 
 import android.app.Application
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.FormatBold
-import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.Diamond
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Title
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -68,44 +62,54 @@ import com.shadow.storyvault.data.model.Connection
 import com.shadow.storyvault.data.model.Event
 import com.shadow.storyvault.data.model.EventRelation
 import com.shadow.storyvault.data.model.Scenario
+import com.shadow.storyvault.data.model.Secret
 import com.shadow.storyvault.data.model.StoryLine
 import com.shadow.storyvault.domain.DurationKind
 import com.shadow.storyvault.domain.EventCategory
 import com.shadow.storyvault.domain.EventRelationType
+import com.shadow.storyvault.domain.EventRelations
 import com.shadow.storyvault.domain.EventTypeKind
 import com.shadow.storyvault.domain.Importance
-import com.shadow.storyvault.domain.Markup
 import com.shadow.storyvault.domain.NarrativeDuration
 import com.shadow.storyvault.domain.NarrativeMarker
-import com.shadow.storyvault.ui.components.CompactSelectRow
+import com.shadow.storyvault.domain.SecretRole
+import com.shadow.storyvault.ui.characters.PersonChip
 import com.shadow.storyvault.ui.components.ConfirmDialog
+import com.shadow.storyvault.ui.components.EventBadge
+import com.shadow.storyvault.ui.components.EventPickerSheet
+import com.shadow.storyvault.ui.components.PageField
+import com.shadow.storyvault.ui.components.PersonAvatar
+import com.shadow.storyvault.ui.components.SectionHeader
 import com.shadow.storyvault.ui.components.SectionLabel
+import com.shadow.storyvault.ui.components.Segmented
 import com.shadow.storyvault.ui.components.SelectableChip
+import com.shadow.storyvault.ui.components.VaultCard
+import com.shadow.storyvault.ui.components.VaultField
+import com.shadow.storyvault.ui.components.VaultRow
+import com.shadow.storyvault.ui.components.VaultSheet
+import com.shadow.storyvault.ui.components.VaultTopBar
 import com.shadow.storyvault.ui.components.editorWindowInsets
+import com.shadow.storyvault.ui.components.icon
 import com.shadow.storyvault.ui.components.keepVisibleOnFocus
+import com.shadow.storyvault.ui.components.readable
+import com.shadow.storyvault.ui.components.rememberDraft
+import com.shadow.storyvault.ui.overview.RowIcon
 import com.shadow.storyvault.ui.theme.AppDimens
-import com.shadow.storyvault.ui.theme.LocalDarkTheme
-import com.shadow.storyvault.ui.theme.NarrativePalette
-import kotlinx.coroutines.FlowPreview
+import com.shadow.storyvault.ui.theme.StoryType
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 class EventEditorViewModel(
     application: Application,
     private val eventId: String
 ) : AndroidViewModel(application) {
-    private val repo = (application as StoryVaultApplication).container.repository
+    private val container = (application as StoryVaultApplication).container
+    private val repo = container.repository
 
     val event = repo.observeEvent(eventId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun save(event: Event) {
-        viewModelScope.launch { repo.upsertEvent(event) }
-    }
+    fun save(event: Event) = container.saves.submit { repo.saveEventContent(event) }
 
     companion object {
         fun factory(application: Application, id: String): ViewModelProvider.Factory =
@@ -118,7 +122,12 @@ class EventEditorViewModel(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, FlowPreview::class)
+private enum class EventTab(val label: String) { Scene("Escena"), Context("Contexto"), Links("Conexiones") }
+
+/**
+ * Tres caras de un acontecimiento: lo que se cuenta, dónde y con quién, y con qué se conecta.
+ * En pantallas anchas la escena se queda a la vista y lo demás va al lado.
+ */
 @Composable
 fun EventEditorScreen(
     viewModel: EventEditorViewModel,
@@ -129,776 +138,391 @@ fun EventEditorScreen(
     connections: List<Connection>,
     relations: List<EventRelation>,
     events: List<Event>,
+    secrets: List<Secret>,
     onBack: () -> Unit,
     onDelete: () -> Unit,
     onDeleteConnection: (String) -> Unit,
     onAddRelation: (String, EventRelationType) -> Unit,
     onUpdateRelation: (EventRelation) -> Unit,
     onDeleteRelation: (String) -> Unit,
-    onOpenCharacter: (String) -> Unit = {},
-    onOpenScenario: (String) -> Unit = {},
-    onDuplicate: () -> Unit = {},
+    onOpenEvent: (String) -> Unit,
+    onOpenCharacter: (String) -> Unit,
+    onOpenScenario: (String) -> Unit,
+    onOpenSecret: (String) -> Unit,
+    onDuplicate: () -> Unit,
     onCommitEdit: (Event, Event) -> Unit = { _, _ -> }
 ) {
-    val loaded by viewModel.event.collectAsStateWithLifecycle()
-    var draft by remember { mutableStateOf<Event?>(null) }
-    var original by remember { mutableStateOf<Event?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    val deletingRef = remember { booleanArrayOf(false) }
-    var development by remember { mutableStateOf(TextFieldValue("")) }
-    var showTypePicker by remember { mutableStateOf(false) }
-    var showScenarioPicker by remember { mutableStateOf(false) }
-    var relatePickEvent by remember { mutableStateOf(false) }
-    var pendingTargetId by remember { mutableStateOf<String?>(null) }
-    var editingRelation by remember { mutableStateOf<EventRelation?>(null) }
-    var writingMode by remember { mutableStateOf(false) }
-    var eventMenu by remember { mutableStateOf(false) }
-
-    LaunchedEffect(loaded?.id) {
-        loaded?.let {
-            if (draft == null) {
-                draft = it
-                original = it
-                development = TextFieldValue(it.developmentText)
-            }
-        }
-    }
-    LaunchedEffect(Unit) {
-        snapshotFlow { draft }.filterNotNull().drop(1).debounce(500).collect { viewModel.save(it) }
-    }
-    val draftToSave = rememberUpdatedState(draft)
-    val developmentToSave = rememberUpdatedState(development)
-    val originalToSave = rememberUpdatedState(original)
-    val commitEdit = rememberUpdatedState(onCommitEdit)
-    DisposableEffect(Unit) {
-        onDispose {
-            if (deletingRef[0]) return@onDispose
-            val currentDraft = draftToSave.value ?: return@onDispose
-            val saved = currentDraft.copy(developmentText = developmentToSave.value.text)
-            viewModel.save(saved)
-            originalToSave.value?.let { commitEdit.value(it, saved) }
-        }
-    }
-
-    val current = draft ?: loaded
-    val dark = LocalDarkTheme.current
-    val scroll = rememberScrollState()
-    BackHandler(enabled = writingMode) { writingMode = false }
-
-    if (writingMode && current != null) {
-        WritingModeScreen(
-            value = development,
-            onValueChange = {
-                development = it
-                draft = current.copy(developmentText = it.text)
-            },
-            onBack = {
-                viewModel.save(current.copy(developmentText = development.text))
-                writingMode = false
-            }
+    val stored by viewModel.event.collectAsStateWithLifecycle()
+    // La posición y el orden se cambian fuera del editor: mandan los guardados.
+    val draft = rememberDraft(stored, viewModel::save, onCommitEdit) { mine, saved ->
+        mine.copy(
+            canvasX = saved.canvasX, canvasY = saved.canvasY, temporalOrder = saved.temporalOrder, updatedAt = saved.updatedAt
         )
+    }
+    var tab by rememberSaveable { mutableStateOf(EventTab.Scene) }
+    var writing by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var prose by remember { mutableStateOf(TextFieldValue("")) }
+    val current = draft.value
+    LaunchedEffect(current?.developmentText) {
+        val text = current?.developmentText ?: return@LaunchedEffect
+        if (text != prose.text) prose = TextFieldValue(text)
+    }
+    val onProse: (TextFieldValue) -> Unit = { next ->
+        prose = next
+        draft.value?.let { if (it.developmentText != next.text) draft.edit(it.copy(developmentText = next.text)) }
+    }
+
+    BackHandler(writing) { writing = false }
+    if (writing && current != null) {
+        WritingModeScreen(current.title, prose, onProse) { draft.flush(); writing = false }
         return
     }
-
+    val wide = LocalConfiguration.current.screenWidthDp >= 840
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(current?.title?.ifBlank { "Evento" } ?: "Evento") },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        current?.let { editing ->
-                            viewModel.save(editing.copy(developmentText = development.text))
-                        }
-                        onBack()
-                    }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver") }
-                },
-                actions = {
-                    IconButton(onClick = { eventMenu = true }) {
-                        Icon(Icons.Outlined.MoreVert, "Más")
-                    }
-                    DropdownMenu(expanded = eventMenu, onDismissRequest = { eventMenu = false }) {
+            VaultTopBar(
+                "Acontecimiento", onBack,
+                subtitle = current?.let { e ->
+                    val at = events.indexOfFirst { it.id == e.id }
+                    listOfNotNull(acts.find { it.id == e.actId }?.name, if (at >= 0) "${at + 1} de ${events.size}" else null).joinToString(" · ")
+                }
+            ) {
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Más") }
+                    DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Duplicar evento") },
-                            onClick = {
-                                eventMenu = false
-                                current?.let { editing ->
-                                    viewModel.save(editing.copy(developmentText = development.text))
-                                }
-                                onDuplicate()
-                            },
+                            { Text("Duplicar") }, { menu = false; draft.flush(); onDuplicate() },
                             leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }
                         )
-                    }
-                    IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Outlined.Delete, "Eliminar")
+                        DropdownMenuItem(
+                            { Text("Eliminar") }, { menu = false; confirmDelete = true },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, null) }
+                        )
                     }
                 }
-            )
+            }
         }
     ) { padding ->
-        if (current == null) {
-            Text("Cargando…", modifier = Modifier.padding(padding).padding(AppDimens.spaceMd))
-            return@Scaffold
+        if (current == null) return@Scaffold
+        val scene: @Composable ColumnScope.() -> Unit = {
+            VaultField(
+                current.summary, { draft.edit(current.copy(summary = it)) }, Modifier.keepVisibleOnFocus(),
+                label = "En una frase", placeholder = "Qué ocurre y qué cambia", minLines = 2,
+                keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences)
+            )
+            ProseSection(prose, onProse) { writing = true }
         }
-        val color = NarrativePalette.importanceColor(current.category, current.importance, dark)
-        Column(
-            Modifier
-                .fillMaxSize()
-                .editorWindowInsets(padding)
-                .verticalScroll(scroll)
-                .padding(AppDimens.spaceMd),
-            verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)
+        val context: @Composable ColumnScope.() -> Unit = {
+            ContextTab(current, draft::edit, acts, storyLines, characters, scenarios, onOpenCharacter, onOpenScenario)
+        }
+        val links: @Composable ColumnScope.() -> Unit = {
+            LinksTab(
+                current, events, relations, connections, secrets, onAddRelation, onUpdateRelation, onDeleteRelation,
+                onDeleteConnection, onOpenEvent, onOpenSecret
+            )
+        }
+        if (wide) Row(
+            Modifier.fillMaxSize().editorWindowInsets(padding).padding(horizontal = AppDimens.spaceLg),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceLg)
         ) {
-            Surface(color = color, shape = MaterialTheme.shapes.medium) {
-                Text(
-                    "${current.category.label}  ·  ${current.importance.label}",
-                    color = NarrativePalette.onImportance(color),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
+            Page(Modifier.weight(1.35f)) { Heading(current, draft::edit); scene() }
+            Page(Modifier.weight(1f)) {
+                val side = if (tab == EventTab.Links) EventTab.Links else EventTab.Context
+                Segmented(listOf(EventTab.Context, EventTab.Links).map { it to it.label }, side, { tab = it })
+                if (side == EventTab.Context) context() else links()
             }
-            OutlinedTextField(
-                value = current.title,
-                onValueChange = { draft = current.copy(title = it) },
-                label = { Text("Título") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .keepVisibleOnFocus()
-            )
-
-            CompactEventTypeControl(
-                selectedIds = current.eventTypeIds,
-                onOpen = { showTypePicker = true }
-            )
-
-            SectionLabel("Categoría (color)")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                EventCategory.entries.forEach { cat ->
-                    SelectableChip(
-                        selected = current.category == cat,
-                        onClick = { draft = current.copy(category = cat) },
-                        label = cat.label
-                    )
-                }
-            }
-
-            SectionLabel("Importancia")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Importance.entries.forEach { level ->
-                    SelectableChip(
-                        selected = current.importance == level,
-                        onClick = { draft = current.copy(importance = level) },
-                        label = level.label
-                    )
-                }
-            }
-
-            SectionLabel("Marcadores")
-            Text(
-                "Función narrativa. El tipo de evento es otra cosa.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                NarrativeMarker.entries.forEach { marker ->
-                    SelectableChip(
-                        selected = marker.id in current.markerIds,
-                        onClick = {
-                            val next = current.markerIds.toMutableList()
-                            if (marker.id in next) next.remove(marker.id) else next.add(marker.id)
-                            draft = current.copy(markerIds = next)
-                        },
-                        label = marker.chipLabel
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = current.summary,
-                onValueChange = { draft = current.copy(summary = it) },
-                label = { Text("Resumen") },
-                supportingText = {
-                    Text("Qué ocurre, en una o dos frases. Ejemplo: «Marcos descubre que el villano asesinó a su hermano.»")
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .keepVisibleOnFocus(),
-                minLines = 2
-            )
-
-            SectionLabel("Acto")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                acts.forEach { act ->
-                    SelectableChip(
-                        selected = current.actId == act.id,
-                        onClick = { draft = current.copy(actId = act.id) },
-                        label = act.name
-                    )
-                }
-            }
-
-            SectionLabel("Líneas argumentales")
-            Text(
-                "Si no eliges ninguna, el evento queda pendiente en «Sin línea».",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                storyLines.forEach { line ->
-                    SelectableChip(
-                        selected = line.id in current.storyLineIds,
-                        onClick = {
-                            val next = current.storyLineIds.toMutableList()
-                            if (line.id in next) next.remove(line.id) else next.add(line.id)
-                            draft = current.copy(storyLineIds = next)
-                        },
-                        label = line.name
-                    )
-                }
-            }
-            if (current.storyLineIds.isEmpty()) {
-                Text(
-                    "Sin línea — este evento queda pendiente de organización. Aparecerá aparte en la línea temporal.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.tertiary
-                )
-            }
-
-            SectionLabel("Personajes")
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                characters.forEach { character ->
-                    SelectableChip(
-                        selected = character.id in current.characterIds,
-                        onClick = {
-                            val next = current.characterIds.toMutableList()
-                            if (character.id in next) next.remove(character.id) else next.add(character.id)
-                            draft = current.copy(characterIds = next)
-                        },
-                        label = character.name.ifBlank { "Sin nombre" }
-                    )
-                }
-            }
-            val linkedCharacters = characters.filter { it.id in current.characterIds }
-            if (linkedCharacters.isNotEmpty()) {
-                Text(
-                    "Abrir ficha",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    linkedCharacters.forEach { character ->
-                        TextButton(onClick = {
-                            viewModel.save(current.copy(developmentText = development.text))
-                            onOpenCharacter(character.id)
-                        }) {
-                            Text(character.name.ifBlank { "Sin nombre" })
-                        }
-                    }
-                }
-            }
-
-            val selectedScenario = scenarios.find { it.id == current.scenarioId }
-            CompactSelectRow(
-                label = "Escenario",
-                value = selectedScenario?.name?.ifBlank { "Sin nombre" } ?: "Sin escenario",
-                onClick = { showScenarioPicker = true }
-            )
-            if (selectedScenario != null) {
-                TextButton(onClick = {
-                    viewModel.save(current.copy(developmentText = development.text))
-                    onOpenScenario(selectedScenario.id)
-                }) { Text("Abrir escenario") }
-            }
-
-            DurationSection(
-                event = current,
-                onChange = { draft = it }
-            )
-
-            DevelopmentEditor(
-                value = development,
-                onValueChange = {
-                    development = it
-                    draft = current.copy(developmentText = it.text)
-                },
-                onExpand = { writingMode = true }
-            )
-
-            SectionLabel("Relaciones narrativas")
-            val narrative = relations.filter { it.sourceEventId == current.id || it.targetEventId == current.id }
-            if (narrative.isEmpty()) {
-                Text("Ninguna todavía. Relaciona este evento con otro para explicar por qué se conectan.", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                narrative.forEach { rel ->
-                    val otherId = if (rel.sourceEventId == current.id) rel.targetEventId else rel.sourceEventId
-                    val other = events.find { it.id == otherId }
-                    val direction = if (rel.sourceEventId == current.id) "hacia" else "de"
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(top = 8.dp)) {
-                            Text("${rel.type.label} $direction «${other?.title?.ifBlank { "Sin título" } ?: "Evento"}»")
-                            rel.label?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                        TextButton(onClick = { editingRelation = rel }) { Text("Tipo") }
-                        IconButton(onClick = { onDeleteRelation(rel.id) }) {
-                            Icon(Icons.Outlined.Delete, "Quitar relación")
-                        }
-                    }
-                }
-            }
-            TextButton(onClick = { relatePickEvent = true }) { Text("Relacionar") }
-
-            SectionLabel("Conexiones del lienzo")
-            val related = connections.filter { it.sourceEventId == current.id || it.targetEventId == current.id }
-            if (related.isEmpty()) {
-                Text("Ninguna todavía. Créalas desde el lienzo.", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                related.forEach { conn ->
-                    val otherId = if (conn.sourceEventId == current.id) conn.targetEventId else conn.sourceEventId
-                    val other = events.find { it.id == otherId }
-                    Row {
-                        Text(
-                            "${conn.type.label}: ${other?.title ?: otherId}",
-                            modifier = Modifier.weight(1f).padding(top = 12.dp)
-                        )
-                        IconButton(onClick = { onDeleteConnection(conn.id) }) {
-                            Icon(Icons.Outlined.Delete, "Quitar conexión")
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-
-    if (showTypePicker && current != null) {
-        ModalBottomSheet(
-            onDismissRequest = { showTypePicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        } else Box(
+            Modifier.fillMaxSize().editorWindowInsets(padding).padding(horizontal = AppDimens.spaceMd),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = AppDimens.spaceMd)
-                    .padding(bottom = AppDimens.spaceLg)
-            ) {
-                Text("Tipo de evento", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Organizado por categoría. Puedes elegir más de uno.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = AppDimens.spaceSm)
-                )
-                EventTypePickerBody(
-                    selectedIds = current.eventTypeIds,
-                    onToggle = { id ->
-                        val next = current.eventTypeIds.toMutableList()
-                        if (id in next) next.remove(id) else next.add(id)
-                        draft = current.copy(eventTypeIds = next.ifEmpty { listOf(EventTypeKind.CUSTOM.id) })
-                    }
-                )
-            }
-        }
-    }
-
-    if (showScenarioPicker && current != null) {
-        ModalBottomSheet(
-            onDismissRequest = { showScenarioPicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = AppDimens.spaceMd)
-                    .padding(bottom = AppDimens.spaceLg),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-            ) {
-                Text("Escenario", style = MaterialTheme.typography.titleLarge)
-                SelectableChip(
-                    selected = current.scenarioId == null,
-                    onClick = {
-                        draft = current.copy(scenarioId = null)
-                        showScenarioPicker = false
-                    },
-                    label = "Sin escenario"
-                )
-                scenarios.forEach { scenario ->
-                    SelectableChip(
-                        selected = current.scenarioId == scenario.id,
-                        onClick = {
-                            draft = current.copy(scenarioId = scenario.id)
-                            showScenarioPicker = false
-                        },
-                        label = scenario.name.ifBlank { "Sin nombre" }
-                    )
+            Page(Modifier.readable()) {
+                Heading(current, draft::edit)
+                Segmented(EventTab.entries.map { it to it.label }, tab, { tab = it })
+                when (tab) {
+                    EventTab.Scene -> scene()
+                    EventTab.Context -> context()
+                    EventTab.Links -> links()
                 }
             }
         }
     }
-
-    if (relatePickEvent && current != null) {
-        val others = events.filter { it.id != current.id }
-        ModalBottomSheet(
-            onDismissRequest = { relatePickEvent = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = AppDimens.spaceMd)
-                    .padding(bottom = AppDimens.spaceLg),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-            ) {
-                Text("Relacionar con", style = MaterialTheme.typography.titleLarge)
-                if (others.isEmpty()) {
-                    Text("No hay otros eventos en este proyecto.", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    others.forEach { event ->
-                        SelectableChip(
-                            selected = pendingTargetId == event.id,
-                            onClick = {
-                                pendingTargetId = event.id
-                                relatePickEvent = false
-                            },
-                            label = event.title.ifBlank { "Sin título" }
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    val typeSheetRelation = editingRelation
-    val typeSheetTarget = pendingTargetId
-    if (typeSheetRelation != null || typeSheetTarget != null) {
-        ModalBottomSheet(
-            onDismissRequest = {
-                editingRelation = null
-                pendingTargetId = null
-            },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = AppDimens.spaceMd)
-                    .padding(bottom = AppDimens.spaceLg),
-                verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-            ) {
-                Text("Tipo de relación", style = MaterialTheme.typography.titleLarge)
-                EventRelationType.entries.forEach { type ->
-                    SelectableChip(
-                        selected = typeSheetRelation?.type == type,
-                        onClick = {
-                            if (typeSheetRelation != null) {
-                                onUpdateRelation(typeSheetRelation.copy(type = type))
-                            } else if (typeSheetTarget != null) {
-                                onAddRelation(typeSheetTarget, type)
-                            }
-                            editingRelation = null
-                            pendingTargetId = null
-                        },
-                        label = type.label
-                    )
-                }
-            }
-        }
-    }
-
-    if (confirmDelete) {
-        ConfirmDialog(
-            title = "Eliminar evento",
-            message = "Desaparecerá del lienzo, la línea temporal y el guion.",
-            onConfirm = {
-                confirmDelete = false
-                deletingRef[0] = true
-                onDelete()
-            },
-            onDismiss = { confirmDelete = false }
-        )
-    }
-}
-
-@Composable
-private fun CompactEventTypeControl(
-    selectedIds: List<String>,
-    onOpen: () -> Unit
-) {
-    val types = EventTypeKind.fromIds(selectedIds)
-    val primary = types.firstOrNull() ?: EventTypeKind.CUSTOM
-    val extra = (types.size - 1).coerceAtLeast(0)
-    Column {
-        SectionLabel("Tipo de evento")
-        Surface(
-            onClick = onOpen,
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(primary.icon(), contentDescription = null, modifier = Modifier.size(22.dp))
-                Text(
-                    buildString {
-                        append(primary.label)
-                        if (extra > 0) append("  +$extra")
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(Icons.Outlined.ExpandMore, contentDescription = "Elegir tipo")
-            }
-        }
-    }
-}
-
-@Composable
-private fun DurationSection(
-    event: Event,
-    onChange: (Event) -> Unit
-) {
-    val span = NarrativeDuration.snapSpan(
-        event.narrativeSpan.takeIf { it > 0f } ?: NarrativeDuration.DEFAULT_SPAN
+    if (confirmDelete) ConfirmDialog(
+        title = "¿Eliminar este acontecimiento?",
+        message = "Saldrá del lienzo, la cronología y el guion, junto con sus conexiones. Puedes deshacerlo mientras la historia siga abierta.",
+        // Se guarda antes de borrar: si se deshace, vuelve con lo último que se escribió.
+        onConfirm = { confirmDelete = false; draft.flush(); draft.discard(); onDelete() },
+        onDismiss = { confirmDelete = false }
     )
-    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)) {
-        SectionLabel("Duración en la historia")
-        Text(
-            "Un instante es un punto (●). Con duración se ve una barra (●────●). No son minutos ni fechas: es cuánto ocupa este evento en el relato.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+@Composable
+private fun Page(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = AppDimens.spaceXl),
+    verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd), content = content
+)
+
+@Composable
+private fun Heading(event: Event, edit: (Event) -> Unit) {
+    var types by remember { mutableStateOf(false) }
+    Row {
+        Box(Modifier.clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Cambiar el tipo") { types = true }) {
+            EventBadge(event, size = 48.dp)
+        }
+        PageField(
+            event.title, { edit(event.copy(title = it)) }, "Qué ocurre", Modifier.weight(1f).padding(start = 12.dp, top = 4.dp),
+            style = StoryType.headline, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SelectableChip(
-                selected = !event.isDuration,
-                onClick = {
-                    onChange(
-                        event.copy(
-                            durationType = DurationKind.INSTANT,
-                            durationStart = null,
-                            durationEnd = null
-                        )
-                    )
-                },
-                label = "Instantáneo"
-            )
-            SelectableChip(
-                selected = event.isDuration,
-                onClick = {
-                    val (start, end) = NarrativeDuration.withSpan(
-                        event.durationStart ?: 0f,
-                        if (event.narrativeSpan > 0f) event.narrativeSpan else NarrativeDuration.DEFAULT_SPAN
-                    )
-                    onChange(
-                        event.copy(
-                            durationType = DurationKind.SPAN,
-                            durationStart = start,
-                            durationEnd = end
-                        )
-                    )
-                },
-                label = "Con duración"
-            )
-        }
-        if (event.durationType == DurationKind.SPAN) {
-            Text(
-                "Extensión: ${NarrativeDuration.formatSpan(span)} unidades narrativas",
-                style = MaterialTheme.typography.titleSmall
-            )
-            Slider(
-                value = NarrativeDuration.snapSpan(span.coerceIn(NarrativeDuration.MIN_SPAN, NarrativeDuration.MAX_SPAN)),
-                onValueChange = { value ->
-                    val (start, end) = NarrativeDuration.withSpan(event.durationStart, value)
-                    onChange(
-                        event.copy(
-                            durationType = DurationKind.SPAN,
-                            durationStart = start,
-                            durationEnd = end
-                        )
-                    )
-                },
-                valueRange = NarrativeDuration.MIN_SPAN..NarrativeDuration.MAX_SPAN,
-                steps = 14,
-                modifier = Modifier.keepVisibleOnFocus()
-            )
-            Text(
-                "Más unidades = barra más larga en la línea temporal.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+    }
+    if (types) VaultSheet("Tipo", { types = false }, subtitle = "Uno o varios. El primero da el icono.") {
+        EventTypePickerBody(event.eventTypeIds, { id ->
+            val next = if (id in event.eventTypeIds) event.eventTypeIds - id else event.eventTypeIds + id
+            edit(event.copy(eventTypeIds = next.ifEmpty { listOf(EventTypeKind.CUSTOM.id) }))
+        })
     }
 }
 
 @Composable
-private fun DevelopmentEditor(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    onExpand: (() -> Unit)? = null
+private fun ContextTab(
+    event: Event,
+    edit: (Event) -> Unit,
+    acts: List<Act>,
+    lines: List<StoryLine>,
+    characters: List<Character>,
+    scenarios: List<Scenario>,
+    onOpenCharacter: (String) -> Unit,
+    onOpenScenario: (String) -> Unit
 ) {
-    Column(
-        Modifier.keepVisibleOnFocus(),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Desarrollo",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            if (onExpand != null) {
-                TextButton(onClick = onExpand) { Text("Modo escritura") }
+    var people by remember { mutableStateOf(false) }
+    var places by remember { mutableStateOf(false) }
+    Column {
+        SectionHeader("Quién está", actionLabel = "Elegir", onAction = { people = true })
+        val cast = characters.filter { it.id in event.characterIds }
+        if (cast.isEmpty()) Hint("Nadie todavía.")
+        else VaultCard(Modifier.fillMaxWidth()) {
+            cast.forEach { p ->
+                VaultRow(
+                    p.name.ifBlank { "Sin nombre" }, subtitle = p.role, authored = true,
+                    leading = { PersonAvatar(p.id, p.name, p.imagePath, size = 36.dp) },
+                    trailing = {
+                        IconButton(onClick = { edit(event.copy(characterIds = event.characterIds - p.id)) }) {
+                            Icon(Icons.Outlined.Close, "Quitar a ${p.name}", Modifier.size(20.dp))
+                        }
+                    },
+                    onClick = { onOpenCharacter(p.id) }
+                )
             }
         }
-        Text(
-            "Expansión narrativa en prosa. No copies el resumen: aquí se cuenta la escena.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row {
-            IconButton(onClick = {
-                val edit = Markup.wrapSelection(value.text, value.selection.start, value.selection.end, "**")
-                onValueChange(TextFieldValue(edit.text, edit.selection))
-            }) { Icon(Icons.Outlined.FormatBold, "Negrita: envuelve con **") }
-            IconButton(onClick = {
-                val edit = Markup.wrapSelection(value.text, value.selection.start, value.selection.end, "*")
-                onValueChange(TextFieldValue(edit.text, edit.selection))
-            }) { Icon(Icons.Outlined.FormatItalic, "Cursiva: envuelve con *") }
-            IconButton(onClick = {
-                val edit = Markup.toggleLinePrefix(value.text, value.selection.start, "# ")
-                onValueChange(TextFieldValue(edit.text, edit.selection))
-            }) { Icon(Icons.Outlined.Title, "Título de párrafo: añade # al inicio de la línea") }
-            IconButton(onClick = {
-                val edit = Markup.toggleLinePrefix(value.text, value.selection.start, "- ")
-                onValueChange(TextFieldValue(edit.text, edit.selection))
-            }) { Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, "Lista: añade - al inicio de la línea") }
-        }
-        Text(
-            "Negrita · Cursiva · Título de párrafo · Lista. Selecciona texto y pulsa el botón; verás el resultado debajo.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 220.dp),
-            minLines = 10,
-            textStyle = MaterialTheme.typography.bodyLarge,
-            placeholder = { Text("Escribe aquí la escena…") }
-        )
-        if (value.text.isNotBlank()) {
-            Text(
-                "Así se leerá",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column {
+        val place = scenarios.find { it.id == event.scenarioId }
+        SectionHeader("Dónde", actionLabel = if (place == null) "Elegir" else "Cambiar", onAction = { places = true })
+        if (place == null) Hint("Sin lugar.")
+        else VaultCard(Modifier.fillMaxWidth()) {
+            VaultRow(
+                place.name.ifBlank { "Sin nombre" }, subtitle = place.description, authored = true,
+                leading = { RowIcon(Icons.Outlined.Place) },
+                trailing = {
+                    IconButton(onClick = { edit(event.copy(scenarioId = null)) }) {
+                        Icon(Icons.Outlined.Close, "Quitar el lugar", Modifier.size(20.dp))
+                    }
+                },
+                onClick = { onOpenScenario(place.id) }
             )
-            Surface(
-                tonalElevation = 1.dp,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    Markup.toAnnotatedString(value.text),
-                    modifier = Modifier.padding(AppDimens.spaceMd),
-                    style = MaterialTheme.typography.bodyLarge
+        }
+    }
+    Choice("Acto") { acts.forEach { a -> SelectableChip(event.actId == a.id, { edit(event.copy(actId = a.id)) }, a.name) } }
+    Choice("Tramas") {
+        lines.forEach { l ->
+            SelectableChip(
+                l.id in event.storyLineIds,
+                { edit(event.copy(storyLineIds = if (l.id in event.storyLineIds) event.storyLineIds - l.id else event.storyLineIds + l.id)) },
+                l.name
+            )
+        }
+    }
+    if (event.storyLineIds.isEmpty()) Hint("No pertenece a ninguna trama: en el telar aparecerá suelto.")
+    Column {
+        SectionLabel("Importancia: ${event.importance.label.lowercase()}")
+        Slider(
+            event.importance.level.toFloat(), { edit(event.copy(importance = Importance.fromLevel(it.toInt()))) },
+            valueRange = 1f..5f, steps = 3
+        )
+    }
+    Choice("Tono, que da el color") {
+        EventCategory.entries.forEach { c -> SelectableChip(event.category == c, { edit(event.copy(category = c)) }, c.label) }
+    }
+    Choice("Marcas") {
+        NarrativeMarker.entries.forEach { m ->
+            SelectableChip(
+                m.id in event.markerIds,
+                { edit(event.copy(markerIds = if (m.id in event.markerIds) event.markerIds - m.id else event.markerIds + m.id)) },
+                if (m == NarrativeMarker.PLOT_TWIST) "Giro" else m.label, leadingIcon = m.icon()
+            )
+        }
+    }
+    Duration(event, edit)
+
+    if (people) VaultSheet("¿Quién está?", { people = false }, subtitle = "Toca para poner o quitar.") {
+        if (characters.isEmpty()) Hint("Aún no hay personajes. Créalos en Elenco.")
+        Wrap {
+            characters.forEach { p ->
+                PersonChip(p, p.id in event.characterIds) {
+                    edit(event.copy(characterIds = if (p.id in event.characterIds) event.characterIds - p.id else event.characterIds + p.id))
+                }
+            }
+        }
+    }
+    if (places) VaultSheet("¿Dónde ocurre?", { places = false }) {
+        if (scenarios.isEmpty()) Hint("Aún no hay lugares. Créalos en Elenco.")
+        Column {
+            scenarios.forEach { s ->
+                VaultRow(
+                    s.name.ifBlank { "Sin nombre" }, subtitle = s.description, authored = true,
+                    leading = { RowIcon(Icons.Outlined.Place) }, onClick = { edit(event.copy(scenarioId = s.id)); places = false }
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WritingModeScreen(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    onBack: () -> Unit
-) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Evento") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
-                    }
+private fun Duration(event: Event, edit: (Event) -> Unit) {
+    Column {
+        SectionLabel("Cuánto dura")
+        Segmented(
+            listOf(DurationKind.INSTANT to "Un momento", DurationKind.SPAN to "Se prolonga"), event.durationType,
+            { kind ->
+                if (kind == DurationKind.INSTANT) edit(event.copy(durationType = kind, durationStart = null, durationEnd = null))
+                else if (!event.isDuration) {
+                    val (start, end) = NarrativeDuration.withSpan(event.durationStart ?: 0f, NarrativeDuration.DEFAULT_SPAN)
+                    edit(event.copy(durationType = kind, durationStart = start, durationEnd = end))
                 }
-            )
-        }
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .editorWindowInsets(padding)
-                .padding(horizontal = AppDimens.spaceMd)
-                .padding(bottom = AppDimens.spaceMd)
-        ) {
-            Text(
-                "DESARROLLO",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = AppDimens.spaceSm)
-            )
-            Row {
-                IconButton(onClick = {
-                    val edit = Markup.wrapSelection(value.text, value.selection.start, value.selection.end, "**")
-                    onValueChange(TextFieldValue(edit.text, edit.selection))
-                }) { Icon(Icons.Outlined.FormatBold, "Negrita") }
-                IconButton(onClick = {
-                    val edit = Markup.wrapSelection(value.text, value.selection.start, value.selection.end, "*")
-                    onValueChange(TextFieldValue(edit.text, edit.selection))
-                }) { Icon(Icons.Outlined.FormatItalic, "Cursiva") }
-                IconButton(onClick = {
-                    val edit = Markup.toggleLinePrefix(value.text, value.selection.start, "# ")
-                    onValueChange(TextFieldValue(edit.text, edit.selection))
-                }) { Icon(Icons.Outlined.Title, "Título de párrafo") }
-                IconButton(onClick = {
-                    val edit = Markup.toggleLinePrefix(value.text, value.selection.start, "- ")
-                    onValueChange(TextFieldValue(edit.text, edit.selection))
-                }) { Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, "Lista") }
             }
-            HorizontalDivider()
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .keepVisibleOnFocus(),
-                textStyle = MaterialTheme.typography.bodyLarge,
-                placeholder = { Text("Escribe aquí la escena…") }
+        )
+        if (event.durationType == DurationKind.SPAN) {
+            Slider(
+                NarrativeDuration.snapSpan(event.narrativeSpan.takeIf { it > 0f } ?: NarrativeDuration.DEFAULT_SPAN),
+                { value ->
+                    val (start, end) = NarrativeDuration.withSpan(event.durationStart, value)
+                    edit(event.copy(durationStart = start, durationEnd = end))
+                },
+                valueRange = NarrativeDuration.MIN_SPAN..NarrativeDuration.MAX_SPAN, steps = 14
             )
+            Hint("De breve a largo. En el telar se ve como un nudo más alargado.")
         }
     }
 }
+
+@Composable
+private fun LinksTab(
+    event: Event,
+    events: List<Event>,
+    relations: List<EventRelation>,
+    connections: List<Connection>,
+    secrets: List<Secret>,
+    onAdd: (String, EventRelationType) -> Unit,
+    onUpdate: (EventRelation) -> Unit,
+    onDelete: (String) -> Unit,
+    onDeleteConnection: (String) -> Unit,
+    onOpenEvent: (String) -> Unit,
+    onOpenSecret: (String) -> Unit
+) {
+    var picking by remember { mutableStateOf(false) }
+    var target by remember { mutableStateOf<Event?>(null) }
+    var editing by remember { mutableStateOf<EventRelation?>(null) }
+    val byId = remember(events) { events.associateBy { it.id } }
+    val mine = relations.filter { it.sourceEventId == event.id || it.targetEventId == event.id }
+    // Una unión simple del lienzo solo se lista si no la explica ya una relación.
+    val simple = connections.filter {
+        (it.sourceEventId == event.id || it.targetEventId == event.id) &&
+            !EventRelations.coversVisual(it.sourceEventId, it.targetEventId, relations)
+    }
+    Column {
+        SectionHeader("Con otros acontecimientos")
+        if (mine.isEmpty() && simple.isEmpty()) Hint("Está suelto. Únelo con lo que lo provoca o con lo que desencadena.")
+        else VaultCard(Modifier.fillMaxWidth()) {
+            mine.forEach { rel ->
+                val out = rel.sourceEventId == event.id
+                val other = byId[if (out) rel.targetEventId else rel.sourceEventId]
+                VaultRow(
+                    other?.title?.ifBlank { null } ?: "Sin título", authored = true,
+                    subtitle = listOfNotNull(
+                        "${rel.type.label} · ${if (out) "de aquí hacia allí" else "de allí hacia aquí"}", rel.label?.ifBlank { null }
+                    ).joinToString("\n"),
+                    leading = { other?.let { EventBadge(it, size = 32.dp) } },
+                    trailing = {
+                        TextButton(onClick = { editing = rel }) { Text("Tipo") }
+                        IconButton(onClick = { onDelete(rel.id) }) { Icon(Icons.Outlined.Close, "Quitar conexión", Modifier.size(20.dp)) }
+                    },
+                    onClick = other?.let { { onOpenEvent(it.id) } }
+                )
+            }
+            simple.forEach { link ->
+                val other = byId[if (link.sourceEventId == event.id) link.targetEventId else link.sourceEventId]
+                VaultRow(
+                    other?.title?.ifBlank { null } ?: "Sin título", authored = true, subtitle = "${link.type.label} · hecha en el lienzo",
+                    leading = { RowIcon(Icons.Outlined.Link) },
+                    trailing = {
+                        IconButton(onClick = { onDeleteConnection(link.id) }) { Icon(Icons.Outlined.Close, "Quitar conexión", Modifier.size(20.dp)) }
+                    },
+                    onClick = other?.let { { onOpenEvent(it.id) } }
+                )
+            }
+        }
+        TextButton(onClick = { picking = true }, enabled = events.size > 1) {
+            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Text("Conectar", Modifier.padding(start = 6.dp))
+        }
+    }
+    val here = secrets.mapNotNull { s -> s.links.find { it.eventId == event.id }?.let { s to it } }
+    if (here.isNotEmpty()) Column {
+        SectionHeader("Lo que el lector descubre")
+        VaultCard(Modifier.fillMaxWidth()) {
+            here.forEach { (secret, link) ->
+                val reveal = link.role == SecretRole.REVEAL
+                VaultRow(
+                    secret.title.ifBlank { "Sin título" }, authored = true, subtitle = if (reveal) "Aquí se revela" else "Aquí hay una pista",
+                    leading = { RowIcon(if (reveal) Icons.Outlined.Diamond else Icons.Outlined.Key, MaterialTheme.colorScheme.tertiary) },
+                    chevron = true, onClick = { onOpenSecret(secret.id) }
+                )
+            }
+        }
+    }
+    if (picking) EventPickerSheet(
+        "¿Con cuál se conecta?", events.filter { it.id != event.id }, { target = it; picking = false }, { picking = false }
+    )
+    val other = target
+    val rel = editing
+    if (other != null || rel != null) VaultSheet(
+        "¿Qué relación tienen?", { target = null; editing = null },
+        subtitle = other?.let { "Desde este acontecimiento hacia «${it.title.ifBlank { "Sin título" }}»" }
+    ) {
+        Wrap {
+            EventRelationType.entries.forEach { type ->
+                SelectableChip(rel?.type == type, {
+                    if (rel != null) onUpdate(rel.copy(type = type)) else other?.let { onAdd(it.id, type) }
+                    target = null
+                    editing = null
+                }, type.label)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(
+    text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+)
+
+@Composable
+private fun Choice(label: String, content: @Composable () -> Unit) = Column {
+    SectionLabel(label)
+    Wrap(content)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Wrap(content: @Composable () -> Unit) = FlowRow(
+    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)
+) { content() }

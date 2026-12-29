@@ -19,14 +19,14 @@ object NarrativePalette {
         EventCategory.MYSTERY -> if (dark) Color(0xFFC4A6E8) else Color(0xFF6D28D9)
         EventCategory.COMEDY -> if (dark) Color(0xFFE8D36A) else Color(0xFFA16207)
         EventCategory.WORLD -> if (dark) Color(0xFF8FCB8A) else Color(0xFF3F6212)
-        EventCategory.NARRATIVE -> if (dark) Color(0xFF8BB4D9) else Color(0xFF1D4E89)
+        EventCategory.NARRATIVE -> if (dark) Color(0xFFAFB9FF) else Color(0xFF35408F)
     }
 
     fun importanceColor(category: EventCategory, importance: Importance, dark: Boolean): Color {
         val base = categoryColor(category, dark)
         val t = (importance.level - 1) / 4f
         val muted = if (dark) {
-            lerp(base.copy(alpha = 0.45f), Color(0xFF2A2825), 0.35f)
+            lerp(base.copy(alpha = 0.45f), Color(0xFF262A3A), 0.35f)
         } else {
             lerp(base, Color.White, 0.55f)
         }
@@ -42,14 +42,14 @@ object NarrativePalette {
         val luminance = 0.299f * importanceColor.red +
             0.587f * importanceColor.green +
             0.114f * importanceColor.blue
-        return if (luminance > 0.62f) Color(0xFF1C1917) else Color.White
+        return if (luminance > 0.62f) Color(0xFF1A1D2B) else Color.White
     }
 
     fun connectionColor(dark: Boolean, causal: Boolean): Color {
-        val base = if (dark) Color(0xFFD6D3CD) else Color(0xFF44403C)
+        val base = if (dark) Color(0xFFC3C8DA) else Color(0xFF4A5068)
         return if (causal) base else base.copy(alpha = 0.55f)
     }
 
     fun relationColor(dark: Boolean): Color =
-        if (dark) Color(0xFF8BB4D9) else Color(0xFF1D4E89)
+        if (dark) Color(0xFFAFB9FF) else Color(0xFF35408F)
 }

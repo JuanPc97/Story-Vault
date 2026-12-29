@@ -1,5 +1,27 @@
 package com.shadow.storyvault.ui.tools
 
+import com.shadow.storyvault.ui.library.icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Flag
+import com.shadow.storyvault.ui.components.VaultTopBar
+import com.shadow.storyvault.ui.components.VaultCard
+import com.shadow.storyvault.ui.components.VaultField
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.items
+import com.shadow.storyvault.ui.theme.StoryType
+import com.shadow.storyvault.ui.theme.Dyes
+import com.shadow.storyvault.ui.theme.LocalDarkTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.height
+import com.shadow.storyvault.ui.components.readable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.Alignment
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -8,25 +30,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -97,7 +111,13 @@ class CreativeQuestionsViewModel(application: Application) : AndroidViewModel(ap
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val QuestionCategory.icon: ImageVector
+    get() = when (this) {
+        QuestionCategory.ANTAGONISTS -> Icons.Outlined.Face
+        QuestionCategory.ENDING -> Icons.Outlined.Flag
+        else -> ideaCategory.icon
+    }
+
 @Composable
 fun CreativeQuestionsScreen(
     viewModel: CreativeQuestionsViewModel,
@@ -105,117 +125,52 @@ fun CreativeQuestionsScreen(
     onSavedIdea: (String) -> Unit
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val current = state.current
-
-    BackHandler(enabled = current != null) { viewModel.clearCategory() }
-
+    val question = state.current
+    BackHandler(enabled = question != null) { viewModel.clearCategory() }
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(state.category?.label ?: "Preguntas") },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (current != null) viewModel.clearCategory() else onBack()
-                    }) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
-                    }
-                }
-            )
-        }
+        topBar = { VaultTopBar(state.category?.label ?: "Preguntas creativas", { if (question != null) viewModel.clearCategory() else onBack() }) }
     ) { padding ->
-        if (current == null) {
-            CategoryGrid(
-                padding = padding,
-                onPick = viewModel::pickCategory
-            )
-        } else {
-            QuestionPane(
-                state = state,
-                padding = padding,
-                onAnswer = viewModel::setAnswer,
-                onPrevious = viewModel::previous,
-                onAnother = viewModel::another,
-                onRandom = viewModel::randomAny,
-                onSave = { viewModel.saveAsIdea(onSavedIdea) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun CategoryGrid(
-    padding: PaddingValues,
-    onPick: (QuestionCategory) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(padding),
-        contentPadding = PaddingValues(AppDimens.spaceMd),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)
-    ) {
-        items(QuestionCategory.entries, key = { it.id }) { category ->
-            Card(
-                onClick = { onPick(category) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
+        if (question == null) LazyVerticalGrid(
+            GridCells.Adaptive(150.dp), Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(AppDimens.spaceMd),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceSm), verticalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    "${category.emoji}  ${category.label}",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(AppDimens.spaceMd)
+                    "¿Dónde te has atascado?", style = StoryType.headline, modifier = Modifier.padding(bottom = AppDimens.spaceSm)
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun QuestionPane(
-    state: QuestionBrowseState,
-    padding: PaddingValues,
-    onAnswer: (String) -> Unit,
-    onPrevious: () -> Unit,
-    onAnother: () -> Unit,
-    onRandom: () -> Unit,
-    onSave: () -> Unit
-) {
-    val question = state.current ?: return
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .editorWindowInsets(padding)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = AppDimens.spaceMd, vertical = AppDimens.spaceSm),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)
-    ) {
-        Text(
-            "${question.category.emoji}  ${question.category.label}",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(question.text, style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(
-            value = state.answer,
-            onValueChange = onAnswer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .keepVisibleOnFocus(),
-            label = { Text("Respuesta") },
-            minLines = 5
-        )
-        if (state.canGoPrevious) {
-            TextButton(onClick = onPrevious) { Text("Anterior") }
-        }
-        Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
-            Text("💾  Guardar como Idea")
-        }
-        OutlinedButton(onClick = onAnother, modifier = Modifier.fillMaxWidth()) {
-            Text("Otra pregunta")
-        }
-        OutlinedButton(onClick = onRandom, modifier = Modifier.fillMaxWidth()) {
-            Text("Pregunta aleatoria")
+            items(QuestionCategory.entries, key = { it.id }) { category ->
+                val dye = Dyes.all[category.ordinal % Dyes.all.size]
+                val dark = LocalDarkTheme.current
+                VaultCard(
+                    Modifier.fillMaxWidth(), onClick = { viewModel.pickCategory(category) }, color = dye.wash(dark), border = Color.Transparent
+                ) {
+                    Column(Modifier.height(104.dp).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Icon(category.icon, null, tint = dye.onWash(dark))
+                        Text(category.label, style = MaterialTheme.typography.titleMedium, color = dye.onWash(dark))
+                    }
+                }
+            }
+        } else Column(
+            Modifier.fillMaxSize().editorWindowInsets(padding).verticalScroll(rememberScrollState()).padding(horizontal = AppDimens.spaceLg),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                Modifier.readable().fillMaxWidth().padding(top = AppDimens.spaceSm, bottom = AppDimens.spaceXl),
+                verticalArrangement = Arrangement.spacedBy(AppDimens.spaceMd)
+            ) {
+                Text(question.text, style = StoryType.display)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.canGoPrevious) TextButton(onClick = viewModel::previous) { Text("Anterior") }
+                    OutlinedButton(onClick = viewModel::another) { Text("Otra") }
+                    IconButton(onClick = viewModel::randomAny) { Icon(Icons.Outlined.Casino, "Una al azar, de cualquier tema") }
+                }
+                VaultField(
+                    state.answer, viewModel::setAnswer, Modifier.keepVisibleOnFocus(), placeholder = "Lo primero que se te ocurra", minLines = 6,
+                    keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences)
+                )
+                Button(onClick = { viewModel.saveAsIdea(onSavedIdea) }) { Text("Guardar como idea") }
+            }
         }
     }
 }

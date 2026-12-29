@@ -4,76 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.shadow.storyvault.domain.EventTypeGroup
 import com.shadow.storyvault.domain.EventTypeKind
 import com.shadow.storyvault.ui.components.SelectableChip
 import com.shadow.storyvault.ui.theme.AppDimens
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun EventTypePickerScreen(
-    onBack: () -> Unit,
-    onConfirm: (List<String>) -> Unit
-) {
-    val selected = remember { mutableStateListOf<String>() }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("¿Qué ocurre?") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Volver")
-                    }
-                },
-                actions = {
-                    TextButton(
-                        onClick = { onConfirm(selected.ifEmpty { listOf(EventTypeKind.CUSTOM.id) }) }
-                    ) { Text("Continuar") }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(AppDimens.spaceMd)
-        ) {
-            Text(
-                "Elige uno o varios tipos. Son una ayuda para pensar, no una estructura rígida.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = AppDimens.spaceLg)
-            )
-            EventTypePickerBody(
-                selectedIds = selected,
-                onToggle = { id ->
-                    if (id in selected) selected.remove(id) else selected.add(id)
-                }
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

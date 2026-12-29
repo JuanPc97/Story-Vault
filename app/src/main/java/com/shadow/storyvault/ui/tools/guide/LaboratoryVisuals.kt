@@ -41,10 +41,11 @@ import androidx.compose.ui.unit.dp
 import com.shadow.storyvault.domain.guide.GuideChoice
 import com.shadow.storyvault.domain.guide.GuideContent
 import com.shadow.storyvault.domain.guide.GuideSession
+import com.shadow.storyvault.domain.guide.LaboratoryExperience
+import com.shadow.storyvault.domain.guide.LaboratoryMode
 import com.shadow.storyvault.domain.guide.LaboratoryStep
 import com.shadow.storyvault.ui.components.keepVisibleOnFocus
 import com.shadow.storyvault.ui.theme.AppDimens
-import java.util.Locale
 import kotlin.math.max
 
 enum class LaboratoryChoiceMark {
@@ -76,6 +77,56 @@ internal fun laboratoryMosaicColumns(maxWidth: Dp): Int {
 }
 
 @Composable
+fun LaboratoryModeProgress(
+    session: GuideSession,
+    modifier: Modifier = Modifier
+) {
+    val current = LaboratoryExperience.modeOf(session)
+    val labels = listOf(
+        LaboratoryMode.FOUNDATION to "Fundación",
+        LaboratoryMode.CONSTRUCTION to "Construcción",
+        LaboratoryMode.REVIEW to "Revisión"
+    )
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXxs)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceSm)
+        ) {
+            labels.forEach { (mode, label) ->
+                val active = mode == current
+                Text(
+                    if (active) label else "· $label",
+                    style = if (active) {
+                        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
+                    color = if (active) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+        if (current == LaboratoryMode.CONSTRUCTION && session.history.isNotEmpty()) {
+            Text(
+                if (session.history.size == 1) {
+                    "1 acontecimiento construido"
+                } else {
+                    "${session.history.size} acontecimientos construidos"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 fun LaboratoryStepHeader(
     session: GuideSession,
     step: LaboratoryStep,
@@ -88,8 +139,9 @@ fun LaboratoryStepHeader(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AppDimens.spaceXs)
     ) {
+        LaboratoryModeProgress(session)
         Text(
-            "${session.progressNumber.toString().padStart(2, '0')}  ·  ${heading.uppercase(Locale.ROOT)}",
+            heading,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -115,8 +167,18 @@ fun LaboratoryNavigation(
     onBack: () -> Unit,
     onContinue: () -> Unit,
     onCreate: () -> Unit,
+    onUndo: () -> Unit = {},
+    onReview: () -> Unit = onContinue,
+    onBuild: () -> Unit = onBack,
     modifier: Modifier = Modifier
 ) {
+    val mode = LaboratoryExperience.modeOf(session)
+    val continueLabel = when {
+        session.currentStepId == com.shadow.storyvault.domain.guide.LaboratoryFlow.STEP_READY ->
+            "Comenzar a construir"
+        LaboratoryExperience.isOptionalField(session.currentStepId) -> "Decidir después"
+        else -> "Continuar"
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -125,28 +187,51 @@ fun LaboratoryNavigation(
         horizontalArrangement = Arrangement.spacedBy(AppDimens.spaceSm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        OutlinedButton(
-            onClick = onBack,
-            enabled = !converting
-        ) {
-            Text("← Atrás")
-        }
-        Text(
-            "${session.progressNumber} / ${session.progressTotal}",
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (session.canContinue) {
-            Button(onClick = onContinue) {
-                Text("Continuar →")
+        when (mode) {
+            LaboratoryMode.FOUNDATION -> {
+                OutlinedButton(
+                    onClick = onBack,
+                    enabled = !converting
+                ) {
+                    Text("Atrás")
+                }
+                Button(
+                    onClick = onContinue,
+                    enabled = !converting && session.canContinue,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(continueLabel)
+                }
             }
-        } else if (session.current.isSummary) {
-            Button(
-                onClick = onCreate,
-                enabled = canCreate
-            ) {
-                Text(if (converting) "Creando…" else "Crear")
+            LaboratoryMode.CONSTRUCTION -> {
+                OutlinedButton(
+                    onClick = onUndo,
+                    enabled = !converting && session.history.isNotEmpty()
+                ) {
+                    Text("Deshacer")
+                }
+                Button(
+                    onClick = onReview,
+                    enabled = !converting,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Revisar historia")
+                }
+            }
+            LaboratoryMode.REVIEW -> {
+                OutlinedButton(
+                    onClick = onBuild,
+                    enabled = !converting
+                ) {
+                    Text("Seguir construyendo")
+                }
+                Button(
+                    onClick = onCreate,
+                    enabled = canCreate,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (converting) "Creando…" else "Crear proyecto")
+                }
             }
         }
     }
@@ -179,9 +264,10 @@ fun LaboratoryMosaic(
     customSelected: Boolean,
     onChoiceClick: (String) -> Unit,
     onCustomClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tileHeight: Dp = MosaicTileHeight
 ) {
-    LaboratoryChoiceGrid(items, modifier) { item, tileModifier ->
+    LaboratoryChoiceGrid(items, modifier, tileHeight) { item, tileModifier ->
         when (item) {
             is LaboratoryMosaicItem.Choice -> LaboratoryChoiceCard(
                 choice = item.choice,
@@ -333,6 +419,7 @@ private fun LaboratoryOptionSurface(
 fun <T> LaboratoryChoiceGrid(
     items: List<T>,
     modifier: Modifier = Modifier,
+    tileHeight: Dp = MosaicTileHeight,
     itemContent: @Composable (item: T, modifier: Modifier) -> Unit
 ) {
     if (items.isEmpty()) return
@@ -348,7 +435,7 @@ fun <T> LaboratoryChoiceGrid(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .height(MosaicTileHeight)
+                                .height(tileHeight)
                         ) {
                             itemContent(item, Modifier.fillMaxSize())
                         }
@@ -357,7 +444,7 @@ fun <T> LaboratoryChoiceGrid(
                         Spacer(
                             Modifier
                                 .weight(1f)
-                                .height(MosaicTileHeight)
+                                .height(tileHeight)
                         )
                     }
                 }

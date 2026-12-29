@@ -2,15 +2,18 @@ package com.shadow.storyvault.domain
 
 import com.shadow.storyvault.data.model.Character
 import com.shadow.storyvault.data.model.Event
+import com.shadow.storyvault.data.model.Note
 import com.shadow.storyvault.data.model.Scenario
 
 data class ProjectSearchResults(
     val query: String,
     val events: List<Event>,
     val characters: List<Character>,
-    val scenarios: List<Scenario>
+    val scenarios: List<Scenario>,
+    val notes: List<Note> = emptyList()
 ) {
-    val isEmpty: Boolean get() = events.isEmpty() && characters.isEmpty() && scenarios.isEmpty()
+    val isEmpty: Boolean
+        get() = events.isEmpty() && characters.isEmpty() && scenarios.isEmpty() && notes.isEmpty()
 
     companion object {
         val NONE = ProjectSearchResults("", emptyList(), emptyList(), emptyList())
@@ -25,7 +28,8 @@ object ProjectSearch {
         raw: String,
         events: List<Event>,
         characters: List<Character>,
-        scenarios: List<Scenario>
+        scenarios: List<Scenario>,
+        notes: List<Note> = emptyList()
     ): ProjectSearchResults {
         val needle = raw.trim()
         if (needle.isEmpty()) {
@@ -34,8 +38,15 @@ object ProjectSearch {
         return ProjectSearchResults(
             query = needle,
             events = events.filter { eventMatches(it, needle) },
-            characters = characters.filter { TextMatch.contains(it.name, needle) },
-            scenarios = scenarios.filter { TextMatch.contains(it.name, needle) }
+            characters = characters.filter { c ->
+                listOf(
+                    c.name, c.role.orEmpty(), c.description, c.personality, c.goal, c.motivation, c.fear, c.arc, c.backstory, c.notes
+                ).any { TextMatch.contains(it, needle) }
+            },
+            scenarios = scenarios.filter { TextMatch.contains(it.name, needle) || TextMatch.contains(it.description, needle) },
+            notes = notes.filter {
+                TextMatch.contains(it.title.orEmpty(), needle) || TextMatch.contains(it.text, needle)
+            }
         )
     }
 

@@ -4,7 +4,9 @@ import com.shadow.storyvault.data.model.Character
 import com.shadow.storyvault.data.model.Connection
 import com.shadow.storyvault.data.model.Event
 import com.shadow.storyvault.data.model.EventRelation
+import com.shadow.storyvault.data.model.RelationshipStage
 import com.shadow.storyvault.data.model.Scenario
+import com.shadow.storyvault.data.model.SecretLink
 import com.shadow.storyvault.data.model.StoryLine
 
 /**
@@ -61,7 +63,10 @@ sealed class UndoCommand {
     data class TimelineMove(
         val eventId: String,
         val orderBefore: List<String>,
-        val orderAfter: List<String>
+        val orderAfter: List<String>,
+        /** Solo si al moverlo cambió de acto. */
+        val actBefore: String? = null,
+        val actAfter: String? = null
     ) : UndoCommand() {
         override val isNoOp: Boolean get() = orderBefore == orderAfter
     }
@@ -118,7 +123,9 @@ data class DeletedEventsSnapshot(
     val events: List<Event>,
     val relations: List<EventRelation>,
     val connections: List<Connection>,
-    val orderBefore: List<String>
+    val orderBefore: List<String>,
+    val secretLinks: Map<String, List<SecretLink>> = emptyMap(),
+    val stages: List<RelationshipStage> = emptyList()
 ) {
     val eventIds: List<String> get() = events.map { it.id }
 }
